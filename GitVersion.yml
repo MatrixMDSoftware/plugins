@@ -2,5 +2,10 @@ workflow: GitHubFlow/v1
 next-version: 1.2.0
 tag-prefix: '[vV]?'
 branches:
+  main:
+    mode: ContinuousDeployment
+    increment: Patch
+    label: ''
   pull-request:
+    mode: ContinuousDelivery
     label: 'pr{Number}'
