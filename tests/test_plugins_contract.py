@@ -879,6 +879,8 @@ class CustomerPluginsContractTests(unittest.TestCase):
         next_ver = next_match.group(1)
         self.assertRegex(next_ver, SEMVER_RE)
         self.assertLessEqual(len(next_ver), 64)
+        self.assertRegex(gv_text, r"(?m)^\s+main:\s*$")
+        self.assertRegex(gv_text, r"(?m)^\s+mode:\s*ContinuousDeployment\s*$")
         self.assertRegex(gv_text, r"(?m)^\s+pull-request:\s*$")
         self.assertRegex(gv_text, r"(?m)^\s+label:\s*['\"]?pr\{Number\}['\"]?\s*$")
 

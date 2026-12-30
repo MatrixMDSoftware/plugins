@@ -67,6 +67,10 @@ jobs:
             IS_PROD="true"
             ENV_NAME="production"
             COMMIT_SHA="${FALLBACK_SHA}"
+            if ! printf '%s' "$GV_SEMVER" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+              echo "ERROR: Expected clean X.Y.Z SemVer on main, got '${GV_SEMVER}'" >&2
+              exit 1
+            fi
           else
             IS_PROD="false"
             ENV_NAME="preview"
