@@ -1,0 +1,17 @@
+{
+  "name": "matrixmd-plugins",
+  "owner": {
+    "name": "MATRIXMD S.A.S."
+  },
+  "metadata": {
+    "description": "Catálogo oficial de plugins de MatrixMD Software para operar clínicas e IPS en Colombia mediante MCP y Agent Skills."
+  },
+  "plugins": [
+    {
+      "name": "matrixmd",
+      "source": "./plugins/matrixmd",
+      "description": "Conecta tu asistente con MatrixMD MCP (/mcp) e incluye 8 skills operativos para pacientes, agenda, historia clínica, consentimientos, ventas/DIAN, RIPS/entidades, inventario y comunicaciones.",
+      "version": "1.0.0"
+    }
+  ]
+}

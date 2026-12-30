@@ -1,0 +1,4 @@
+interface:
+  display_name: "Consentimientos de MatrixMD"
+  short_description: "Diligencia, previsualiza, firma y guarda consentimientos informados"
+  default_prompt: "Usa $matrixmd-consentimientos para buscar una plantilla de consentimiento informado en MatrixMD, validar sus campos, generar la vista previa y guardar el PDF para el paciente."

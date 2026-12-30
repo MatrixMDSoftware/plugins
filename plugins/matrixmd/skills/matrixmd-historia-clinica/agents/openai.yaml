@@ -1,0 +1,4 @@
+interface:
+  display_name: "Historia clínica de MatrixMD"
+  short_description: "Atiende citas, diagnósticos CIE-10, CUPS, fórmulas y órdenes"
+  default_prompt: "Usa $matrixmd-historia-clinica para revisar el expediente de una cita en MatrixMD, registrar evolución, CIE-10/CUPS y órdenes respetando el bloqueo clínico y los permisos."

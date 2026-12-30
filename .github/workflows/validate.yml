@@ -1,0 +1,43 @@
+name: Validate plugins
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  contract-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run plugin contract tests
+        run: python3 -B -m unittest discover -s tests -v
+
+  claude-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Claude Code CLI
+        run: npm install -g @anthropic-ai/claude-code --allow-scripts=@anthropic-ai/claude-code
+      - name: Validate marketplace (Claude Code strict)
+        run: claude plugin validate . --strict
+      - name: Validate matrixmd plugin (Claude Code strict)
+        run: claude plugin validate ./plugins/matrixmd --strict
+      - name: Verify skills.sh discovery (all 8 skills, zero skipped)
+        run: |
+          output="$(npx -y skills add . --list 2>&1)"
+          printf '%s\n' "$output"
+          if printf '%s' "$output" | grep -q 'SKILLS_SKILL_SKIPPED'; then
+            echo "skills CLI skipped one or more SKILL.md files" >&2
+            exit 1
+          fi
+          printf '%s' "$output" | grep -q 'Found 8 skills'

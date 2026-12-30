@@ -1,0 +1,4 @@
+interface:
+  display_name: "Comunicaciones, reportes y auditoría de MatrixMD"
+  short_description: "Campañas de correo/WhatsApp, medios IA, 11 reportes y auditoría"
+  default_prompt: "Usa $matrixmd-comunicaciones-y-reportes para gestionar campañas de correo o WhatsApp, generar imágenes, consultar reportes gerenciales/CRM o revisar la auditoría en MatrixMD."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Agenda y citas de MatrixMD"
+  short_description: "Gestiona citas, disponibilidad, especialistas, recursos y alertas"
+  default_prompt: "Usa $matrixmd-agenda-y-citas para revisar disponibilidad, agendar o actualizar una cita en MatrixMD y coordinar recursos o alertas del día."

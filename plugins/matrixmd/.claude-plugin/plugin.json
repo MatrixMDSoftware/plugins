@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "matrixmd",
+  "displayName": "MatrixMD",
+  "version": "1.0.0",
+  "description": "Conecta tu asistente con MatrixMD MCP (/mcp) e incluye 8 skills operativos para pacientes, agenda, historia clínica, consentimientos, ventas/DIAN, RIPS/entidades, inventario y comunicaciones.",
+  "author": {
+    "name": "MATRIXMD S.A.S.",
+    "email": "matrixmd@pahventure.com",
+    "url": "https://matrixmdsoftware.com"
+  },
+  "homepage": "https://matrixmdsoftware.com/asistentes/",
+  "repository": "https://github.com/MatrixMDSoftware/plugins",
+  "license": "MIT",
+  "keywords": [
+    "matrixmd",
+    "healthcare",
+    "ehr",
+    "rips",
+    "dian",
+    "colombia",
+    "clinic-operations",
+    "mcp"
+  ]
+}
