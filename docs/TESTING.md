@@ -20,13 +20,16 @@ claude plugin validate ./plugins/matrixmd --profile directory --strict
 npx -y skills add . --list
 ```
 
-Para construir el paquete ZIP determinístico para subir al **OpenAI Plugin Directory** (sin `.claude-plugin/`, `.mcp.json` ni archivos ocultos, validando todos los límites de archivo):
+Para construir localmente el ZIP de **OpenAI Plugin Directory** o el conjunto completo de artefactos versionados (estampando la versión en memoria sin modificar los manifiestos `0.0.0` del repositorio):
 
 ```bash
-python3 -B scripts/package_openai_zip.py
+python3 -B scripts/package_openai_zip.py --version 1.2.0
+python3 -B scripts/package_release_artifacts.py --version 1.2.0 --stage-dir build/staged
 ```
 
-El artefacto se escribe en `dist/matrixmd-openai-plugin-v<version>.zip` (ignorado por Git). Recuerda que el esquema cerrado de OpenAI para `extensions["com.openai"].publication.translations.<locale>` admite exclusivamente `subtitle` (≤ 30 caracteres) y `description` (≤ 4000 caracteres); no permite `displayName` ni campos extra (verificado por `tests/test_plugins_contract.py`).
+Sin `--version`, los scripts resuelven automáticamente `GITVERSION_SEMVER` → `PLUGIN_VERSION` → `dotnet-gitversion`/`gitversion` → tags `v*` de Git → `next-version` en `GitVersion.yml`. Los artefactos (`matrixmd-openai-plugin-v<version>.zip`, `matrixmd-plugin-v<version>.zip`, `matrixmd-marketplace-v<version>.zip`, `SHA256SUMS.txt` y `release-manifest.json`) se escriben en `dist/` y el árbol estampado en `build/staged/` (ambos ignorados por Git). En CI (`.github/workflows/cicd.yml`), **GitVersion 6** (`GitHubFlow/v1`) calcula la versión automáticamente (usa `+semver: minor` o `+semver: major` en el mensaje del commit de merge cuando corresponda) y publica un GitHub Release en cada merge a `main`.
+
+Recuerda que el esquema cerrado de OpenAI para `extensions["com.openai"].publication.translations.<locale>` admite exclusivamente `subtitle` (≤ 30 caracteres) y `description` (≤ 4000 caracteres); no permite `displayName` ni campos extra (verificado por `tests/test_plugins_contract.py`).
 
 Si cuentas con las CLI de Antigravity, Codex o Grok instaladas localmente:
 

@@ -3,6 +3,7 @@
 Run with: python3 -B -m unittest discover -s tests -v
 """
 
+import hashlib
 import json
 import re
 import struct
@@ -211,6 +212,8 @@ CLAUDE_RESERVED_NAMES = frozenset(
 
 KEBAB_NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 AGENT_PLUGIN_NAME_RE = re.compile(r"^[a-z0-9](?:[a-z0-9.-]{0,62}[a-z0-9])?$")
+SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$")
+PINNED_ACTION_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}$")
 HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 SECRET_RE = re.compile(
     r"(?:sk_(?:live|test)_[A-Za-z0-9]{10,}|ghp_[A-Za-z0-9]{20,}|Authorization\s*:\s*Bearer\s+[A-Za-z0-9._-]{16,})",
@@ -866,56 +869,303 @@ class CustomerPluginsContractTests(unittest.TestCase):
             self.assertIn("display_name", iface_keys, f"Missing display_name in {yaml_path}")
             self.assertIn("short_description", iface_keys, f"Missing short_description in {yaml_path}")
 
+    def test_gitversion_config_and_source_placeholder_versions(self):
+        gv_path = ROOT / "GitVersion.yml"
+        self.assertTrue(gv_path.is_file(), "Missing GitVersion.yml at repo root")
+        gv_text = gv_path.read_text(encoding="utf-8")
+        self.assertRegex(gv_text, r"(?m)^workflow:\s*GitHubFlow/v1\s*$")
+        next_match = re.search(r"(?m)^next-version:\s*['\"]?([^'\"\s#]+)['\"]?\s*$", gv_text)
+        self.assertIsNotNone(next_match, "GitVersion.yml must declare next-version")
+        next_ver = next_match.group(1)
+        self.assertRegex(next_ver, SEMVER_RE)
+        self.assertLessEqual(len(next_ver), 64)
+        self.assertRegex(gv_text, r"(?m)^\s+pull-request:\s*$")
+        self.assertRegex(gv_text, r"(?m)^\s+label:\s*['\"]?pr\{Number\}['\"]?\s*$")
+
+        for rel in (
+            "plugins/matrixmd/plugin.json",
+            "plugins/matrixmd/.claude-plugin/plugin.json",
+        ):
+            data = load_json(ROOT / rel)
+            self.assertEqual(data["version"], "0.0.0", f"{rel} must use placeholder 0.0.0 for GitVersion")
+        for rel in (
+            ".cursor-plugin/marketplace.json",
+            ".grok-plugin/marketplace.json",
+        ):
+            data = load_json(ROOT / rel)
+            entries = {p["name"]: p for p in data["plugins"]}
+            self.assertEqual(entries["matrixmd"]["version"], "0.0.0", f"{rel} must use placeholder 0.0.0")
+
+        notes = load_json(PLUGINS_DIR / "matrixmd/plugin.json")["extensions"]["com.openai"]["publication"][
+            "release_notes"
+        ]
+        self.assertFalse(
+            notes.startswith(("Version ", "Release v")),
+            f"Source release_notes must be version-neutral, got: {notes!r}",
+        )
+
     def test_package_openai_zip_script(self):
         script = ROOT / "scripts" / "package_openai_zip.py"
         self.assertTrue(script.is_file(), f"Missing {script}")
-        version = load_json(PLUGINS_DIR / "matrixmd" / "plugin.json")["version"]
-        with tempfile.TemporaryDirectory() as tmpdir:
-            out_zip = Path(tmpdir) / f"matrixmd-openai-plugin-v{version}.zip"
-            res = subprocess.run(
-                [sys.executable, "-B", str(script), "--output", str(out_zip)],
-                cwd=str(ROOT),
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertEqual(res.returncode, 0, f"packager failed:\n{res.stdout}\n{res.stderr}")
-            self.assertTrue(out_zip.is_file(), "Expected output ZIP file")
-            self.assertLessEqual(out_zip.stat().st_size, 100 * 1000 * 1000)
+        source_manifest_before = (PLUGINS_DIR / "matrixmd" / "plugin.json").read_bytes()
 
-            with zipfile.ZipFile(out_zip, "r") as zf:
-                names = zf.namelist()
-                self.assertEqual(len(names), len(set(names)), "Duplicate entries in OpenAI ZIP")
-                self.assertLessEqual(len(names), 5000)
-                total_uncompressed = sum(info.file_size for info in zf.infolist())
-                self.assertLessEqual(total_uncompressed, 512 * 1024 * 1024)
-
-                for name in names:
-                    self.assertNotIn("\\", name)
-                    self.assertFalse(name.startswith("/"))
-                    parts = name.split("/")
-                    self.assertLessEqual(len(parts), 20)
-                    self.assertNotIn("..", parts)
-                    self.assertFalse(
-                        any(p.startswith(".") for p in parts),
-                        f"Hidden/dot entry must be excluded from OpenAI ZIP: {name}",
+        for test_version in ("1.2.0", "1.2.0-pr4.1"):
+            self.assertRegex(test_version, SEMVER_RE)
+            self.assertLessEqual(len(test_version), 64)
+            with tempfile.TemporaryDirectory() as tmpdir:
+                out_zip_a = Path(tmpdir) / f"a-{test_version}.zip"
+                out_zip_b = Path(tmpdir) / f"b-{test_version}.zip"
+                for out_zip in (out_zip_a, out_zip_b):
+                    res = subprocess.run(
+                        [sys.executable, "-B", str(script), "--version", test_version, "--output", str(out_zip)],
+                        cwd=str(ROOT),
+                        capture_output=True,
+                        text=True,
+                        check=False,
                     )
-                    for forbidden in (".claude-plugin", ".mcp.json", ".app.json", "hooks", "__pycache__", "__MACOSX"):
-                        self.assertNotIn(forbidden, parts, f"Forbidden entry in OpenAI ZIP: {name}")
+                    self.assertEqual(res.returncode, 0, f"packager failed:\n{res.stdout}\n{res.stderr}")
+                    self.assertTrue(out_zip.is_file(), "Expected output ZIP file")
 
-                for required in (
-                    "plugin.json",
-                    "mcp.json",
-                    "README.md",
-                    "assets/icon.png",
-                    "assets/icon-dark.png",
-                    "assets/logo.png",
-                    "assets/logo-dark.png",
-                ):
-                    self.assertIn(required, names, f"Missing {required} in OpenAI ZIP")
-                for skill_name in EXPECTED_SKILLS["matrixmd"]:
-                    self.assertIn(f"skills/{skill_name}/SKILL.md", names)
-                    self.assertIn(f"skills/{skill_name}/agents/openai.yaml", names)
+                self.assertEqual(
+                    out_zip_a.read_bytes(),
+                    out_zip_b.read_bytes(),
+                    f"OpenAI ZIP is not byte-for-byte deterministic for {test_version}",
+                )
+                self.assertLessEqual(out_zip_a.stat().st_size, 100 * 1000 * 1000)
+
+                with zipfile.ZipFile(out_zip_a, "r") as zf:
+                    names = zf.namelist()
+                    self.assertEqual(len(names), len(set(names)), "Duplicate entries in OpenAI ZIP")
+                    self.assertLessEqual(len(names), 5000)
+                    total_uncompressed = sum(info.file_size for info in zf.infolist())
+                    self.assertLessEqual(total_uncompressed, 512 * 1024 * 1024)
+
+                    for name in names:
+                        self.assertNotIn("\\", name)
+                        self.assertFalse(name.startswith("/"))
+                        parts = name.split("/")
+                        self.assertLessEqual(len(parts), 20)
+                        self.assertNotIn("..", parts)
+                        self.assertFalse(
+                            any(p.startswith(".") for p in parts),
+                            f"Hidden/dot entry must be excluded from OpenAI ZIP: {name}",
+                        )
+                        for forbidden in (
+                            ".claude-plugin",
+                            ".mcp.json",
+                            ".app.json",
+                            "hooks",
+                            "__pycache__",
+                            "__MACOSX",
+                        ):
+                            self.assertNotIn(forbidden, parts, f"Forbidden entry in OpenAI ZIP: {name}")
+
+                    for required in (
+                        "plugin.json",
+                        "mcp.json",
+                        "README.md",
+                        "assets/icon.png",
+                        "assets/icon-dark.png",
+                        "assets/logo.png",
+                        "assets/logo-dark.png",
+                    ):
+                        self.assertIn(required, names, f"Missing {required} in OpenAI ZIP")
+                    for skill_name in EXPECTED_SKILLS["matrixmd"]:
+                        self.assertIn(f"skills/{skill_name}/SKILL.md", names)
+                        self.assertIn(f"skills/{skill_name}/agents/openai.yaml", names)
+
+                    stamped = json.loads(zf.read("plugin.json").decode("utf-8"))
+                    self.assertEqual(stamped["version"], test_version)
+                    pub = stamped["extensions"]["com.openai"]["publication"]
+                    self.assertTrue(
+                        pub["release_notes"].startswith(f"Release v{test_version}: "),
+                        f"Expected dynamic release_notes prefix, got {pub['release_notes']!r}",
+                    )
+                    for loc, trans in pub["translations"].items():
+                        self.assertEqual(
+                            set(trans.keys()) - OPENAI_TRANSLATION_ALLOWED_KEYS,
+                            set(),
+                            f"Extra keys in stamped translation {loc}",
+                        )
+
+        self.assertEqual(
+            (PLUGINS_DIR / "matrixmd" / "plugin.json").read_bytes(),
+            source_manifest_before,
+            "Packaging must not mutate source plugin.json",
+        )
+
+    def test_package_release_artifacts_script(self):
+        script = ROOT / "scripts" / "package_release_artifacts.py"
+        self.assertTrue(script.is_file(), f"Missing {script}")
+        tracked_manifests = [
+            PLUGINS_DIR / "matrixmd" / "plugin.json",
+            PLUGINS_DIR / "matrixmd" / ".claude-plugin" / "plugin.json",
+            ROOT / ".cursor-plugin" / "marketplace.json",
+            ROOT / ".grok-plugin" / "marketplace.json",
+        ]
+        before_bytes = {p: p.read_bytes() for p in tracked_manifests}
+
+        for test_version, is_prod in (("1.2.0", "true"), ("1.2.0-pr4.1", "false")):
+            with tempfile.TemporaryDirectory() as tmpdir:
+                out_a = Path(tmpdir) / "dist_a"
+                out_b = Path(tmpdir) / "dist_b"
+                stage = Path(tmpdir) / "staged"
+                for idx, out_dir in enumerate((out_a, out_b)):
+                    cmd = [
+                        sys.executable,
+                        "-B",
+                        str(script),
+                        "--version",
+                        test_version,
+                        "--output-dir",
+                        str(out_dir),
+                        "--release-tag",
+                        f"v{test_version}",
+                        "--full-semver",
+                        test_version,
+                        "--major-minor-patch",
+                        "1.2.0",
+                        "--informational-version",
+                        f"{test_version}+abc1234",
+                        "--commit-sha",
+                        "0" * 40,
+                        "--is-production",
+                        is_prod,
+                    ]
+                    if idx == 0:
+                        cmd.extend(["--stage-dir", str(stage)])
+                    res = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True, check=False)
+                    self.assertEqual(res.returncode, 0, f"release packager failed:\n{res.stdout}\n{res.stderr}")
+
+                expected_zips = [
+                    f"matrixmd-marketplace-v{test_version}.zip",
+                    f"matrixmd-openai-plugin-v{test_version}.zip",
+                    f"matrixmd-plugin-v{test_version}.zip",
+                ]
+                for zip_name in expected_zips:
+                    self.assertEqual(
+                        (out_a / zip_name).read_bytes(),
+                        (out_b / zip_name).read_bytes(),
+                        f"{zip_name} is not deterministic",
+                    )
+
+                checksum_lines = [
+                    line for line in (out_a / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines() if line.strip()
+                ]
+                self.assertEqual(len(checksum_lines), 3)
+                for line in checksum_lines:
+                    digest, fname = line.split("  ", 1)
+                    self.assertIn(fname, expected_zips)
+                    actual = hashlib.sha256((out_a / fname).read_bytes()).hexdigest()
+                    self.assertEqual(digest, actual, f"SHA-256 mismatch for {fname}")
+
+                manifest = load_json(out_a / "release-manifest.json")
+                self.assertEqual(manifest["version"], test_version)
+                self.assertEqual(manifest["release_tag"], f"v{test_version}")
+                self.assertEqual(manifest["is_production"], is_prod == "true")
+                self.assertEqual(sorted(a["name"] for a in manifest["artifacts"]), expected_zips)
+
+                with zipfile.ZipFile(out_a / f"matrixmd-plugin-v{test_version}.zip", "r") as zf:
+                    self.assertEqual(json.loads(zf.read("plugin.json"))["version"], test_version)
+                    self.assertEqual(json.loads(zf.read(".claude-plugin/plugin.json"))["version"], test_version)
+                    self.assertIn(".mcp.json", zf.namelist())
+                    self.assertIn("mcp.json", zf.namelist())
+
+                with zipfile.ZipFile(out_a / f"matrixmd-marketplace-v{test_version}.zip", "r") as zf:
+                    self.assertEqual(json.loads(zf.read("plugins/matrixmd/plugin.json"))["version"], test_version)
+                    self.assertEqual(
+                        json.loads(zf.read("plugins/matrixmd/.claude-plugin/plugin.json"))["version"], test_version
+                    )
+                    for mp in (".cursor-plugin/marketplace.json", ".grok-plugin/marketplace.json"):
+                        entries = {p["name"]: p for p in json.loads(zf.read(mp))["plugins"]}
+                        self.assertEqual(entries["matrixmd"]["version"], test_version)
+
+                self.assertEqual(load_json(stage / "plugins/matrixmd/plugin.json")["version"], test_version)
+                self.assertEqual(
+                    load_json(stage / "plugins/matrixmd/.claude-plugin/plugin.json")["version"], test_version
+                )
+                self.assertEqual(
+                    load_json(stage / ".cursor-plugin/marketplace.json")["plugins"][0]["version"], test_version
+                )
+                self.assertEqual(
+                    load_json(stage / ".grok-plugin/marketplace.json")["plugins"][0]["version"], test_version
+                )
+
+        for path, raw in before_bytes.items():
+            self.assertEqual(path.read_bytes(), raw, f"Release packager mutated tracked file {path}")
+
+    def test_cicd_workflow_contract(self):
+        cicd_path = ROOT / ".github" / "workflows" / "cicd.yml"
+        old_validate = ROOT / ".github" / "workflows" / "validate.yml"
+        self.assertTrue(cicd_path.is_file(), "Missing .github/workflows/cicd.yml")
+        self.assertFalse(old_validate.exists(), "Legacy .github/workflows/validate.yml must be removed")
+
+        lines = cicd_path.read_text(encoding="utf-8").splitlines()
+
+        uses_matches = [
+            re.sub(r"\s+#.*$", "", m.group(1).strip().strip("'\""))
+            for line in lines
+            if (m := re.match(r"^\s*(?:-\s*)?uses:\s*(.+)$", line))
+        ]
+        self.assertTrue(uses_matches, "No GitHub Actions 'uses:' entries found in cicd.yml")
+        for ref in uses_matches:
+            self.assertRegex(ref, PINNED_ACTION_RE, f"Action must be pinned to a 40-char commit SHA: {ref!r}")
+
+        jobs: dict[str, list[str]] = {}
+        in_jobs = False
+        current_job: str | None = None
+        for line in lines:
+            if re.match(r"^jobs:\s*$", line):
+                in_jobs = True
+                continue
+            if in_jobs and re.match(r"^\S", line):
+                in_jobs = False
+                current_job = None
+            if not in_jobs:
+                continue
+            jm = re.match(r"^  ([a-z0-9_-]+):\s*$", line)
+            if jm:
+                current_job = jm.group(1)
+                jobs[current_job] = []
+            elif current_job is not None:
+                jobs[current_job].append(line)
+
+        self.assertEqual(
+            set(jobs.keys()),
+            {"version", "contract-tests", "package-and-validate", "release", "cleanup"},
+            f"Unexpected cicd.yml job set: {sorted(jobs.keys())}",
+        )
+        for job_name, job_lines in jobs.items():
+            body = "\n".join(job_lines)
+            self.assertRegex(body, r"(?m)^    runs-on:\s*ubuntu-24\.04\s*$", f"Job {job_name} must use ubuntu-24.04")
+            self.assertRegex(
+                body, r"(?m)^    timeout-minutes:\s*\d+\s*$", f"Job {job_name} must declare timeout-minutes"
+            )
+
+        in_run_block = False
+        run_indent = 0
+        for idx, line in enumerate(lines, start=1):
+            rm = re.match(r"^(\s*)(?:-\s*)?run:\s*(.*)$", line)
+            if rm:
+                tail = rm.group(2).strip()
+                if tail in {"|", "|-", "|+", ">", ">-", ">+"}:
+                    in_run_block = True
+                    run_indent = len(rm.group(1))
+                else:
+                    self.assertNotIn("${{", tail, f"Inline expression in run: at cicd.yml:{idx}")
+                continue
+            if in_run_block:
+                if line.strip() == "":
+                    continue
+                curr_indent = len(line) - len(line.lstrip(" "))
+                if curr_indent <= run_indent:
+                    in_run_block = False
+                else:
+                    self.assertNotIn(
+                        "${{",
+                        line,
+                        f"Unsafe GitHub Actions expression inside run block at cicd.yml:{idx}: {line!r}",
+                    )
 
     def test_anthropic_directory_manifest_and_readme(self):
         plugin_dir = PLUGINS_DIR / "matrixmd"
