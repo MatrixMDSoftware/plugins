@@ -99,7 +99,20 @@ Si instalas los skills de forma independiente o conectas el servidor MCP manualm
 - **Permisos por clínica:** Cada operación respeta los permisos exactos de pantalla y acción del usuario en MatrixMD (`RoleId` y `SecurityRoles_ScreensOperations`).
 - **Sandbox y pruebas locales:** Los manifiestos del plugin apuntan exclusivamente a producción (`https://mcp.matrixmdsoftware.com/mcp`). Para probar contra sandbox (`https://mcp-sandbox.matrixmdsoftware.com/mcp`) o desarrollo local (`http://localhost:8910/mcp`), consulta [`docs/TESTING.md`](docs/TESTING.md).
 
-## Validación local y empaquetado para OpenAI Directory
+## Versionado automático (GitVersion) y artefactos de Release
+
+Las versiones de los plugins y marketplaces se calculan automáticamente con **GitVersion 6** (`GitHubFlow/v1`, ver [`GitVersion.yml`](GitVersion.yml)). Los manifiestos versionados en Git mantienen `"version": "0.0.0"` y el CI estampa la versión SemVer en memoria al empaquetar, sin modificar el árbol de trabajo:
+
+- **En PRs (mismo repositorio):** genera una pre-versión `X.Y.Z-pr<N>.<M>`, crea el tag temporal `vX.Y.Z-pr<N>.<M>`, valida el paquete estampado y sube el artefacto de CI `matrixmd-plugins-vX.Y.Z-pr<N>.<M>` (al cerrar el PR, el job `cleanup` elimina los tags temporales).
+- **En `main`:** incrementa parche automáticamente (o menor/mayor incluyendo `+semver: minor` / `+semver: major` en el mensaje de merge), crea el tag inmutable `vX.Y.Z` y publica un **GitHub Release** con 5 archivos verificables:
+  - `matrixmd-openai-plugin-v<version>.zip` (paquete listo para OpenAI ChatGPT & Codex Directory)
+  - `matrixmd-plugin-v<version>.zip` (paquete portátil completo con `.claude-plugin/` y `.mcp.json`)
+  - `matrixmd-marketplace-v<version>.zip` (marketplace multi-agente completo)
+  - `SHA256SUMS.txt` y `release-manifest.json`
+
+Descarga la última versión desde [GitHub Releases](https://github.com/MatrixMDSoftware/plugins/releases).
+
+## Validación local y empaquetado
 
 ```bash
 python3 -B -m unittest discover -s tests -v
@@ -108,10 +121,11 @@ claude plugin validate . --strict
 claude plugin validate ./plugins/matrixmd --strict
 claude plugin validate ./plugins/matrixmd --profile directory --strict
 npx -y skills add . --list
-python3 -B scripts/package_openai_zip.py
+python3 -B scripts/package_openai_zip.py --version 1.2.0
+python3 -B scripts/package_release_artifacts.py --version 1.2.0
 ```
 
-El script `scripts/package_openai_zip.py` genera el ZIP limpio para el Portal de OpenAI en `dist/matrixmd-openai-plugin-v<version>.zip` (excluye `.claude-plugin/`, `.mcp.json`, archivos ocultos y cachés). Nota de esquema OpenAI: `extensions["com.openai"].publication.translations.<locale>` acepta únicamente `subtitle` (≤ 30 caracteres) y `description` (≤ 4000 caracteres) — nunca incluyas `displayName` ni claves adicionales.
+Ambos scripts aceptan `--version <semver>` (o resuelven automáticamente vía `GITVERSION_SEMVER`, `PLUGIN_VERSION`, `gitversion`, tags de Git o `GitVersion.yml`) y escriben en `dist/` (ignorado por Git). Nota de esquema OpenAI: `extensions["com.openai"].publication.translations.<locale>` acepta únicamente `subtitle` (≤ 30 caracteres) y `description` (≤ 4000 caracteres) — nunca incluyas `displayName` ni claves adicionales.
 
 ## Soporte y enlaces
 

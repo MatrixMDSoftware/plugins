@@ -1,0 +1,376 @@
+name: CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, closed]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name == 'push' && 'plugins-release' || format('plugins-pr-{0}', github.event.pull_request.number) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  version:
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      full-semver: ${{ steps.meta.outputs.full-semver }}
+      major-minor-patch: ${{ steps.meta.outputs.major-minor-patch }}
+      informational-version: ${{ steps.meta.outputs.informational-version }}
+      sha: ${{ steps.meta.outputs.sha }}
+      is-production: ${{ steps.meta.outputs.is-production }}
+      environment: ${{ steps.meta.outputs.environment }}
+      release-tag: ${{ steps.meta.outputs.release-tag }}
+    steps:
+      - name: Checkout repository with full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: true
+
+      - name: Install GitVersion 6
+        uses: gittools/actions/gitversion/setup@220647997b450f3e9364b6cf6a357197f17d924b # v4.7.2
+        with:
+          versionSpec: '6.x'
+
+      - name: Calculate SemVer with GitVersion
+        id: gitversion
+        uses: gittools/actions/gitversion/execute@220647997b450f3e9364b6cf6a357197f17d924b # v4.7.2
+        with:
+          configFilePath: GitVersion.yml
+
+      - name: Export version metadata and summary
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF_FULL: ${{ github.ref }}
+          GV_SEMVER: ${{ steps.gitversion.outputs.semVer }}
+          GV_FULL_SEMVER: ${{ steps.gitversion.outputs.fullSemVer }}
+          GV_MMP: ${{ steps.gitversion.outputs.majorMinorPatch }}
+          GV_INFO: ${{ steps.gitversion.outputs.informationalVersion }}
+          GV_SHA: ${{ steps.gitversion.outputs.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          FALLBACK_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "push" ] && [ "$GITHUB_REF_FULL" = "refs/heads/main" ]; then
+            IS_PROD="true"
+            ENV_NAME="production"
+            COMMIT_SHA="${FALLBACK_SHA}"
+          else
+            IS_PROD="false"
+            ENV_NAME="preview"
+            COMMIT_SHA="${PR_HEAD_SHA:-${GV_SHA:-$FALLBACK_SHA}}"
+          fi
+          RELEASE_TAG="v${GV_SEMVER}"
+
+          {
+            echo "version=${GV_SEMVER}"
+            echo "full-semver=${GV_FULL_SEMVER}"
+            echo "major-minor-patch=${GV_MMP}"
+            echo "informational-version=${GV_INFO}"
+            echo "sha=${COMMIT_SHA}"
+            echo "is-production=${IS_PROD}"
+            echo "environment=${ENV_NAME}"
+            echo "release-tag=${RELEASE_TAG}"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### GitVersion"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Version (SemVer) | \`${GV_SEMVER}\` |"
+            echo "| Release Tag | \`${RELEASE_TAG}\` |"
+            echo "| FullSemVer | \`${GV_FULL_SEMVER}\` |"
+            echo "| MajorMinorPatch | \`${GV_MMP}\` |"
+            echo "| Environment | \`${ENV_NAME}\` (\`is-production=${IS_PROD}\`) |"
+            echo "| Commit SHA | \`${COMMIT_SHA}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Tag same-repo PR pre-release commit
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.release-tag }}
+          TARGET_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if ! git cat-file -e "${TARGET_SHA}^{commit}" 2>/dev/null; then
+            git fetch origin "$TARGET_SHA"
+          fi
+
+          EXISTING_REMOTE="$(git ls-remote --tags origin "refs/tags/${RELEASE_TAG}^{}" | awk '{print $1}')"
+          if [ -z "$EXISTING_REMOTE" ]; then
+            EXISTING_REMOTE="$(git ls-remote --tags origin "refs/tags/${RELEASE_TAG}" | awk '{print $1}')"
+          fi
+
+          if [ -n "$EXISTING_REMOTE" ]; then
+            if [ "$EXISTING_REMOTE" = "$TARGET_SHA" ]; then
+              echo "Pre-release tag ${RELEASE_TAG} already points to ${TARGET_SHA}; skipping."
+              exit 0
+            fi
+            echo "ERROR: Pre-release tag ${RELEASE_TAG} already points to ${EXISTING_REMOTE}, expected ${TARGET_SHA}." >&2
+            exit 1
+          fi
+
+          git tag -a "$RELEASE_TAG" -m "Pre-release ${RELEASE_TAG}" "$TARGET_SHA"
+          git push origin "refs/tags/${RELEASE_TAG}"
+          echo "Created and pushed pre-release tag ${RELEASE_TAG} -> ${TARGET_SHA}"
+
+  contract-tests:
+    needs: [version]
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Run plugin contract tests
+        run: python3 -B -m unittest discover -s tests -v
+
+  package-and-validate:
+    needs: [version, contract-tests]
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Install Claude Code CLI
+        run: npm install -g @anthropic-ai/claude-code --allow-scripts=@anthropic-ai/claude-code
+
+      - name: Build versioned release artifacts and stamped stage tree
+        env:
+          PLUGIN_VERSION: ${{ needs.version.outputs.version }}
+          RELEASE_TAG: ${{ needs.version.outputs.release-tag }}
+          FULL_SEMVER: ${{ needs.version.outputs.full-semver }}
+          MAJOR_MINOR_PATCH: ${{ needs.version.outputs.major-minor-patch }}
+          INFORMATIONAL_VERSION: ${{ needs.version.outputs.informational-version }}
+          COMMIT_SHA: ${{ needs.version.outputs.sha }}
+          IS_PRODUCTION: ${{ needs.version.outputs.is-production }}
+        run: |
+          set -euo pipefail
+          python3 -B scripts/package_release_artifacts.py \
+            --version "$PLUGIN_VERSION" \
+            --output-dir dist \
+            --stage-dir build/staged \
+            --release-tag "$RELEASE_TAG" \
+            --full-semver "$FULL_SEMVER" \
+            --major-minor-patch "$MAJOR_MINOR_PATCH" \
+            --informational-version "$INFORMATIONAL_VERSION" \
+            --commit-sha "$COMMIT_SHA" \
+            --is-production "$IS_PRODUCTION"
+
+      - name: Validate source marketplace and plugin (Claude Code strict + Anthropic Directory)
+        run: |
+          set -euo pipefail
+          claude plugin validate . --strict
+          claude plugin validate ./plugins/matrixmd --strict
+          claude plugin validate ./plugins/matrixmd --profile directory --strict
+
+      - name: Validate stamped staged marketplace and plugin (Claude Code strict + Anthropic Directory)
+        run: |
+          set -euo pipefail
+          claude plugin validate ./build/staged --strict
+          claude plugin validate ./build/staged/plugins/matrixmd --strict
+          claude plugin validate ./build/staged/plugins/matrixmd --profile directory --strict
+
+      - name: Verify skills.sh discovery (all 8 skills, zero skipped)
+        run: |
+          node -e '
+            const { spawnSync } = require("node:child_process");
+            const res = spawnSync("npx", ["-y", "skills", "add", ".", "--list"], {
+              encoding: "utf8",
+              env: { ...process.env, NO_COLOR: "1" },
+            });
+            const combined = `${res.stdout || ""}${res.stderr || ""}`;
+            process.stdout.write(combined);
+            if (res.status !== 0) process.exit(res.status || 1);
+            const clean = combined.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "");
+            if (clean.includes("SKILLS_SKILL_SKIPPED")) {
+              console.error("skills CLI skipped one or more SKILL.md files");
+              process.exit(1);
+            }
+            if (!clean.includes("Found 8 skills")) {
+              console.error("Expected Found 8 skills in skills CLI output");
+              process.exit(1);
+            }
+          '
+
+      - name: Verify artifact checksums, stamped version, and print summary
+        env:
+          PLUGIN_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          python3 -B - <<'PY'
+          import json, os, zipfile
+          from pathlib import Path
+
+          ver = os.environ["PLUGIN_VERSION"]
+          openai_zip = Path("dist") / f"matrixmd-openai-plugin-v{ver}.zip"
+          with zipfile.ZipFile(openai_zip, "r") as zf:
+              pj = json.loads(zf.read("plugin.json").decode("utf-8"))
+          assert pj["version"] == ver, f"Expected version {ver!r}, got {pj['version']!r}"
+
+          manifest = json.loads(Path("dist/release-manifest.json").read_text(encoding="utf-8"))
+          lines = [
+              f"### Release Artifacts (`{manifest['release_tag']}`)",
+              "",
+              "| Artifact | Target | Files | Bytes | SHA-256 |",
+              "| --- | --- | ---: | ---: | --- |",
+          ]
+          for art in manifest["artifacts"]:
+              lines.append(
+                  f"| `{art['name']}` | `{art['target']}` | {art['entries']} | {art['bytes']} | `{art['sha256']}` |"
+              )
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write("\n".join(lines) + "\n")
+          PY
+
+      - name: Upload versioned plugin artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: matrixmd-plugins-v${{ needs.version.outputs.version }}
+          path: dist/
+          retention-days: ${{ github.event_name == 'push' && 90 || 14 }}
+          if-no-files-found: error
+
+  release:
+    needs: [version, contract-tests, package-and-validate]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.version.outputs.is-production == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout main commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: true
+
+      - name: Download verified release artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: matrixmd-plugins-v${{ needs.version.outputs.version }}
+          path: dist
+
+      - name: Verify downloaded checksums
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+
+      - name: Create and push permanent annotated release tag
+        env:
+          RELEASE_TAG: ${{ needs.version.outputs.release-tag }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          EXISTING_REMOTE="$(git ls-remote --tags origin "refs/tags/${RELEASE_TAG}^{}" | awk '{print $1}')"
+          if [ -z "$EXISTING_REMOTE" ]; then
+            EXISTING_REMOTE="$(git ls-remote --tags origin "refs/tags/${RELEASE_TAG}" | awk '{print $1}')"
+          fi
+
+          if [ -n "$EXISTING_REMOTE" ]; then
+            if [ "$EXISTING_REMOTE" = "$TARGET_SHA" ]; then
+              echo "Release tag ${RELEASE_TAG} already points to ${TARGET_SHA}; skipping tag push."
+              exit 0
+            fi
+            echo "ERROR: Release tag ${RELEASE_TAG} already points to ${EXISTING_REMOTE}, expected ${TARGET_SHA}." >&2
+            exit 1
+          fi
+
+          git tag -a "$RELEASE_TAG" -m "Release ${RELEASE_TAG}" "$TARGET_SHA"
+          git push origin "refs/tags/${RELEASE_TAG}"
+          echo "Created and pushed immutable tag ${RELEASE_TAG} -> ${TARGET_SHA}"
+
+      - name: Publish GitHub Release with versioned assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLUGIN_VERSION: ${{ needs.version.outputs.version }}
+          RELEASE_TAG: ${{ needs.version.outputs.release-tag }}
+        run: |
+          set -euo pipefail
+          ASSETS=(
+            "dist/matrixmd-openai-plugin-v${PLUGIN_VERSION}.zip"
+            "dist/matrixmd-plugin-v${PLUGIN_VERSION}.zip"
+            "dist/matrixmd-marketplace-v${PLUGIN_VERSION}.zip"
+            "dist/SHA256SUMS.txt"
+            "dist/release-manifest.json"
+          )
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "GitHub Release ${RELEASE_TAG} already exists; uploading assets with --clobber."
+            gh release upload "$RELEASE_TAG" "${ASSETS[@]}" --clobber
+          else
+            gh release create "$RELEASE_TAG" "${ASSETS[@]}" \
+              --verify-tag \
+              --title "$RELEASE_TAG" \
+              --generate-notes
+          fi
+
+  cleanup:
+    if: github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: true
+
+      - name: Delete temporary PR pre-release tags
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          PATTERN="^v[0-9]+\.[0-9]+\.[0-9]+-pr${PR_NUMBER}\.[0-9]+$"
+          TAGS="$(git ls-remote --tags origin | awk '{print $2}' | sed -n 's#^refs/tags/##p' | grep -v '\^{}$' | grep -E "$PATTERN" || true)"
+          if [ -z "$TAGS" ]; then
+            echo "No PR pre-release tags found for PR #${PR_NUMBER}."
+            exit 0
+          fi
+          while IFS= read -r tag; do
+            [ -z "$tag" ] && continue
+            echo "Deleting temporary tag ${tag}"
+            git push origin ":refs/tags/${tag}"
+          done <<< "$TAGS"
