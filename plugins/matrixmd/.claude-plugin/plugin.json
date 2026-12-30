@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "matrixmd",
   "displayName": "MatrixMD",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Plugin oficial de MatrixMD Software para operación clínica, administrativa y financiera de consultorios, clínicas e IPS en Colombia: pacientes, agenda, historia clínica, consentimientos, facturación DIAN, RIPS, inventario, comunicaciones y reportes.",
   "author": {
     "name": "MATRIXMD S.A.S.",

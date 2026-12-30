@@ -10,14 +10,23 @@ Ejecuta la suite de contrato de manifiestos, catálogos, MCP y skills:
 python3 -B -m unittest discover -s tests -v
 ```
 
-Valida compatibilidad estricta con Claude Code y descubrimiento con `npx skills`:
+Valida compatibilidad estricta con Claude Code (incluyendo el perfil de directorio de Anthropic) y descubrimiento con `npx skills`:
 
 ```bash
 npm i -g @anthropic-ai/claude-code --allow-scripts=@anthropic-ai/claude-code
 claude plugin validate . --strict
 claude plugin validate ./plugins/matrixmd --strict
+claude plugin validate ./plugins/matrixmd --profile directory --strict
 npx -y skills add . --list
 ```
+
+Para construir el paquete ZIP determinístico para subir al **OpenAI Plugin Directory** (sin `.claude-plugin/`, `.mcp.json` ni archivos ocultos, validando todos los límites de archivo):
+
+```bash
+python3 -B scripts/package_openai_zip.py
+```
+
+El artefacto se escribe en `dist/matrixmd-openai-plugin-v<version>.zip` (ignorado por Git). Recuerda que el esquema cerrado de OpenAI para `extensions["com.openai"].publication.translations.<locale>` admite exclusivamente `subtitle` (≤ 30 caracteres) y `description` (≤ 4000 caracteres); no permite `displayName` ni campos extra (verificado por `tests/test_plugins_contract.py`).
 
 Si cuentas con las CLI de Antigravity, Codex o Grok instaladas localmente:
 
