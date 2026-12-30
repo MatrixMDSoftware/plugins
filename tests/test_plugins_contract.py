@@ -6,7 +6,11 @@ Run with: python3 -B -m unittest discover -s tests -v
 import json
 import re
 import struct
+import subprocess
+import sys
+import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -216,6 +220,104 @@ MD_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 FENCED_CODE_RE = re.compile(r"```[\s\S]*?```")
 INLINE_CODE_RE = re.compile(r"`[^`]*`")
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+OPENAI_EXT_ALLOWED_KEYS = frozenset(
+    {
+        "id",
+        "interface",
+        "onboardingSkill",
+        "review",
+        "publication",
+    }
+)
+OPENAI_INTERFACE_ALLOWED_KEYS = frozenset(
+    {
+        "displayName",
+        "shortDescription",
+        "longDescription",
+        "developerName",
+        "category",
+        "capabilities",
+        "websiteURL",
+        "supportURL",
+        "privacyPolicyURL",
+        "termsOfServiceURL",
+        "defaultPrompt",
+        "brandColor",
+        "brandColorDark",
+        "composerIcon",
+        "composerIconDark",
+        "logo",
+        "logoDark",
+    }
+)
+OPENAI_CATEGORY_ENUM = frozenset(
+    {
+        "Productivity",
+        "Creativity",
+        "Developer Tools",
+        "Business & Operations",
+        "Data & Analytics",
+        "Communication",
+        "Education & Research",
+        "Security",
+        "Finance",
+        "Healthcare",
+        "Travel",
+        "Entertainment",
+        "Other",
+    }
+)
+OPENAI_REVIEW_ALLOWED_KEYS = frozenset(
+    {
+        "test_cases",
+        "demo_recording_url",
+        "commerce",
+        "commerce_description",
+    }
+)
+OPENAI_TEST_CASES_ALLOWED_KEYS = frozenset({"positive", "negative"})
+OPENAI_CASE_ALLOWED_KEYS = frozenset(
+    {
+        "description",
+        "prompt",
+        "tools_triggered",
+        "expected_behavior",
+        "file_attachment_urls",
+        "expected_output_url",
+    }
+)
+OPENAI_PUBLICATION_ALLOWED_KEYS = frozenset({"countries", "release_notes", "translations"})
+OPENAI_TRANSLATION_ALLOWED_KEYS = frozenset({"subtitle", "description"})
+OPENAI_MCP_AUTH_ALLOWED_KEYS = frozenset(
+    {
+        "type",
+        "authorizationUrl",
+        "tokenUrl",
+        "registrationUrl",
+        "client",
+        "authorizationServerBase",
+        "resource",
+        "baseScopes",
+        "defaultScopes",
+        "oidcEnabled",
+        "oidcConfigurationUrl",
+        "oidcUserinfoEndpoint",
+        "oidcScopesSupported",
+    }
+)
+OPENAI_MCP_AUTH_DCR_CLIENT_KEYS = frozenset({"mode"})
+OPENAI_SKILL_AGENT_TOP_KEYS = frozenset({"interface", "policy", "dependencies"})
+OPENAI_SKILL_AGENT_INTERFACE_KEYS = frozenset(
+    {
+        "display_name",
+        "short_description",
+        "icon_small",
+        "icon_large",
+        "brand_color",
+        "default_prompt",
+    }
+)
 
 ANTHROPIC_SKILL_FORBIDDEN_PATTERNS = {
     "url": re.compile(r"https?://", re.IGNORECASE),
@@ -608,15 +710,38 @@ class CustomerPluginsContractTests(unittest.TestCase):
     def test_openai_directory_store_gate_metadata(self):
         plugin_dir = PLUGINS_DIR / "matrixmd"
         root_manifest = load_json(plugin_dir / "plugin.json")
+        self.assertLessEqual(len(root_manifest.get("description", "")), 1024)
+        self.assertLessEqual(len(root_manifest.get("keywords", [])), 25)
+        author = root_manifest.get("author", {})
+        self.assertTrue(1 <= len(author.get("name", "")) <= 120)
+        if "email" in author:
+            self.assertTrue(1 <= len(author["email"]) <= 320)
+        if "url" in author:
+            self.assertTrue(1 <= len(author["url"]) <= 2048)
+
         openai_ext = root_manifest.get("extensions", {}).get("com.openai", {})
+        extra_ext = set(openai_ext.keys()) - OPENAI_EXT_ALLOWED_KEYS
+        self.assertFalse(extra_ext, f"Disallowed keys in extensions.com.openai: {extra_ext}")
+
         iface = openai_ext.get("interface", {})
+        extra_iface = set(iface.keys()) - OPENAI_INTERFACE_ALLOWED_KEYS
+        self.assertFalse(extra_iface, f"Disallowed keys in extensions.com.openai.interface: {extra_iface}")
 
         self.assertTrue(1 <= len(iface.get("displayName", "")) <= 30)
+        self.assertNotIn("\n", iface["displayName"])
         self.assertTrue(
             1 <= len(iface.get("shortDescription", "")) <= 30,
             f"shortDescription exceeds 30 chars: {iface.get('shortDescription')!r}",
         )
+        self.assertNotIn("\n", iface["shortDescription"])
         self.assertTrue(1 <= len(iface.get("longDescription", "")) <= 4000)
+        self.assertTrue(1 <= len(iface.get("developerName", "")) <= 80)
+        self.assertIn(iface.get("category"), OPENAI_CATEGORY_ENUM)
+
+        caps = iface.get("capabilities", [])
+        self.assertLessEqual(len(caps), 20)
+        for cap in caps:
+            self.assertTrue(isinstance(cap, str) and 1 <= len(cap.strip()) <= 120 and "\n" not in cap)
 
         brand_light = iface.get("brandColor", "")
         brand_dark = iface.get("brandColorDark", "")
@@ -626,7 +751,9 @@ class CustomerPluginsContractTests(unittest.TestCase):
         self.assertGreaterEqual(contrast_ratio(brand_dark, "#212121"), 2.0)
 
         for url_key in ("websiteURL", "supportURL", "privacyPolicyURL", "termsOfServiceURL"):
-            parsed = urlparse(iface.get(url_key, ""))
+            raw_url = iface.get(url_key, "")
+            self.assertLessEqual(len(raw_url), 1024)
+            parsed = urlparse(raw_url)
             self.assertEqual(parsed.scheme, "https", f"{url_key} must be https")
             self.assertEqual(parsed.hostname, "matrixmdsoftware.com", f"{url_key} host mismatch")
 
@@ -637,45 +764,158 @@ class CustomerPluginsContractTests(unittest.TestCase):
 
         prompts = iface.get("defaultPrompt", [])
         self.assertTrue(1 <= len(prompts) <= 3)
+        normalized_prompts = set()
         for prompt in prompts:
             self.assertTrue(1 <= len(prompt) <= 128)
+            self.assertNotIn("\n", prompt)
             self.assertNotIn("@", prompt)
+            norm = " ".join(prompt.split()).casefold()
+            self.assertNotIn(norm, normalized_prompts, f"Duplicate defaultPrompt: {prompt!r}")
+            normalized_prompts.add(norm)
 
         review = openai_ext.get("review", {})
+        extra_review = set(review.keys()) - OPENAI_REVIEW_ALLOWED_KEYS
+        self.assertFalse(extra_review, f"Disallowed keys in extensions.com.openai.review: {extra_review}")
         self.assertNotIn("test_credentials", review)
         self.assertNotIn("reviewer_instructions", review)
         self.assertIs(review.get("commerce"), False)
         self.assertTrue(isinstance(review.get("commerce_description"), str) and review["commerce_description"].strip())
 
         cases = review.get("test_cases", {})
+        extra_cases = set(cases.keys()) - OPENAI_TEST_CASES_ALLOWED_KEYS
+        self.assertFalse(extra_cases, f"Disallowed keys in review.test_cases: {extra_cases}")
         pos = cases.get("positive", [])
         neg = cases.get("negative", [])
         self.assertEqual(len(pos), 5, f"Expected exactly 5 positive review cases, got {len(pos)}")
         self.assertEqual(len(neg), 3, f"Expected exactly 3 negative review cases, got {len(neg)}")
         for case in pos:
+            extra_case_keys = set(case.keys()) - OPENAI_CASE_ALLOWED_KEYS
+            self.assertFalse(extra_case_keys, f"Disallowed keys in positive case: {extra_case_keys}")
             for key in ("description", "prompt", "tools_triggered", "expected_behavior"):
                 self.assertTrue(isinstance(case.get(key), str) and case[key].strip(), f"Missing {key} in positive case")
+            self.assertLessEqual(len(case["description"]), 4000)
             tools = [t.strip() for t in case["tools_triggered"].split(",") if t.strip()]
             self.assertTrue(tools, "Positive review case must list tools_triggered")
             for tool in tools:
                 self.assertIn(tool, EXPECTED_TENANT_MCP_TOOLS, f"Unknown /mcp tool in review case: {tool!r}")
         for case in neg:
+            extra_case_keys = set(case.keys()) - OPENAI_CASE_ALLOWED_KEYS
+            self.assertFalse(extra_case_keys, f"Disallowed keys in negative case: {extra_case_keys}")
             for key in ("description", "prompt"):
                 self.assertTrue(isinstance(case.get(key), str) and case[key].strip(), f"Missing {key} in negative case")
 
         pub = openai_ext.get("publication", {})
+        extra_pub = set(pub.keys()) - OPENAI_PUBLICATION_ALLOWED_KEYS
+        self.assertFalse(extra_pub, f"Disallowed keys in extensions.com.openai.publication: {extra_pub}")
         self.assertEqual(pub.get("countries"), [])
         self.assertTrue(isinstance(pub.get("release_notes"), str) and pub["release_notes"].strip())
         translations = pub.get("translations", {})
-        for locale in ("es-ES", "es-419"):
-            self.assertIn(locale, translations, f"Missing translation {locale}")
-            entry = translations[locale]
-            self.assertTrue(1 <= len(entry.get("displayName", "")) <= 30)
-            self.assertTrue(
-                1 <= len(entry.get("subtitle", "")) <= 30,
-                f"Translation {locale} subtitle exceeds 30 chars: {entry.get('subtitle')!r}",
+        for locale, entry in translations.items():
+            self.assertTrue(isinstance(locale, str) and locale.strip())
+            extra_trans = set(entry.keys()) - OPENAI_TRANSLATION_ALLOWED_KEYS
+            self.assertFalse(
+                extra_trans,
+                f"Disallowed keys in publication.translations.{locale} (OpenAI only permits subtitle & description): {extra_trans}",
             )
-            self.assertTrue(isinstance(entry.get("description"), str) and entry["description"].strip())
+            self.assertTrue(
+                isinstance(entry.get("subtitle"), str)
+                and 1 <= len(entry["subtitle"]) <= 30
+                and "\n" not in entry["subtitle"],
+                f"Translation {locale} subtitle invalid: {entry.get('subtitle')!r}",
+            )
+            self.assertTrue(
+                isinstance(entry.get("description"), str) and 1 <= len(entry["description"]) <= 4000,
+                f"Translation {locale} description invalid",
+            )
+        for required_locale in ("es-ES", "es-419"):
+            self.assertIn(required_locale, translations, f"Missing translation {required_locale}")
+
+        portable_mcp = load_json(plugin_dir / "mcp.json")
+        for srv_name, srv in portable_mcp["mcpServers"].items():
+            auth = srv.get("extensions", {}).get("com.openai", {}).get("auth", {})
+            extra_auth = set(auth.keys()) - OPENAI_MCP_AUTH_ALLOWED_KEYS
+            self.assertFalse(extra_auth, f"Disallowed keys in mcp.json {srv_name} auth: {extra_auth}")
+            self.assertEqual(set(auth.get("client", {}).keys()), OPENAI_MCP_AUTH_DCR_CLIENT_KEYS)
+
+    def test_openai_skill_agent_yaml_and_identity_limits(self):
+        plugin_dir = PLUGINS_DIR / "matrixmd"
+        for skill_name in EXPECTED_SKILLS["matrixmd"]:
+            self.assertLessEqual(
+                len(f"matrixmd:{skill_name}"),
+                64,
+                f"Combined plugin:skill identity exceeds 64 chars: matrixmd:{skill_name}",
+            )
+            yaml_path = plugin_dir / "skills" / skill_name / "agents" / "openai.yaml"
+            self.assertTrue(yaml_path.is_file(), f"Missing {yaml_path}")
+            top_keys: set[str] = set()
+            iface_keys: set[str] = set()
+            in_interface = False
+            for raw_line in yaml_path.read_text(encoding="utf-8").splitlines():
+                if not raw_line.strip() or raw_line.lstrip().startswith("#"):
+                    continue
+                if not raw_line.startswith(" "):
+                    key = raw_line.split(":", 1)[0].strip()
+                    top_keys.add(key)
+                    in_interface = key == "interface"
+                elif in_interface and raw_line.startswith("  ") and not raw_line.startswith("   "):
+                    key = raw_line.strip().split(":", 1)[0].strip()
+                    iface_keys.add(key)
+            self.assertFalse(top_keys - OPENAI_SKILL_AGENT_TOP_KEYS, f"Extra top keys in {yaml_path}")
+            self.assertIn("interface", top_keys, f"Missing interface in {yaml_path}")
+            self.assertFalse(iface_keys - OPENAI_SKILL_AGENT_INTERFACE_KEYS, f"Extra interface keys in {yaml_path}")
+            self.assertIn("display_name", iface_keys, f"Missing display_name in {yaml_path}")
+            self.assertIn("short_description", iface_keys, f"Missing short_description in {yaml_path}")
+
+    def test_package_openai_zip_script(self):
+        script = ROOT / "scripts" / "package_openai_zip.py"
+        self.assertTrue(script.is_file(), f"Missing {script}")
+        version = load_json(PLUGINS_DIR / "matrixmd" / "plugin.json")["version"]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_zip = Path(tmpdir) / f"matrixmd-openai-plugin-v{version}.zip"
+            res = subprocess.run(
+                [sys.executable, "-B", str(script), "--output", str(out_zip)],
+                cwd=str(ROOT),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, f"packager failed:\n{res.stdout}\n{res.stderr}")
+            self.assertTrue(out_zip.is_file(), "Expected output ZIP file")
+            self.assertLessEqual(out_zip.stat().st_size, 100 * 1000 * 1000)
+
+            with zipfile.ZipFile(out_zip, "r") as zf:
+                names = zf.namelist()
+                self.assertEqual(len(names), len(set(names)), "Duplicate entries in OpenAI ZIP")
+                self.assertLessEqual(len(names), 5000)
+                total_uncompressed = sum(info.file_size for info in zf.infolist())
+                self.assertLessEqual(total_uncompressed, 512 * 1024 * 1024)
+
+                for name in names:
+                    self.assertNotIn("\\", name)
+                    self.assertFalse(name.startswith("/"))
+                    parts = name.split("/")
+                    self.assertLessEqual(len(parts), 20)
+                    self.assertNotIn("..", parts)
+                    self.assertFalse(
+                        any(p.startswith(".") for p in parts),
+                        f"Hidden/dot entry must be excluded from OpenAI ZIP: {name}",
+                    )
+                    for forbidden in (".claude-plugin", ".mcp.json", ".app.json", "hooks", "__pycache__", "__MACOSX"):
+                        self.assertNotIn(forbidden, parts, f"Forbidden entry in OpenAI ZIP: {name}")
+
+                for required in (
+                    "plugin.json",
+                    "mcp.json",
+                    "README.md",
+                    "assets/icon.png",
+                    "assets/icon-dark.png",
+                    "assets/logo.png",
+                    "assets/logo-dark.png",
+                ):
+                    self.assertIn(required, names, f"Missing {required} in OpenAI ZIP")
+                for skill_name in EXPECTED_SKILLS["matrixmd"]:
+                    self.assertIn(f"skills/{skill_name}/SKILL.md", names)
+                    self.assertIn(f"skills/{skill_name}/agents/openai.yaml", names)
 
     def test_anthropic_directory_manifest_and_readme(self):
         plugin_dir = PLUGINS_DIR / "matrixmd"

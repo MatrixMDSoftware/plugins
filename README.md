@@ -99,15 +99,19 @@ Si instalas los skills de forma independiente o conectas el servidor MCP manualm
 - **Permisos por clínica:** Cada operación respeta los permisos exactos de pantalla y acción del usuario en MatrixMD (`RoleId` y `SecurityRoles_ScreensOperations`).
 - **Sandbox y pruebas locales:** Los manifiestos del plugin apuntan exclusivamente a producción (`https://mcp.matrixmdsoftware.com/mcp`). Para probar contra sandbox (`https://mcp-sandbox.matrixmdsoftware.com/mcp`) o desarrollo local (`http://localhost:8910/mcp`), consulta [`docs/TESTING.md`](docs/TESTING.md).
 
-## Validación local
+## Validación local y empaquetado para OpenAI Directory
 
 ```bash
 python3 -B -m unittest discover -s tests -v
 npm i -g @anthropic-ai/claude-code --allow-scripts=@anthropic-ai/claude-code
 claude plugin validate . --strict
 claude plugin validate ./plugins/matrixmd --strict
+claude plugin validate ./plugins/matrixmd --profile directory --strict
 npx -y skills add . --list
+python3 -B scripts/package_openai_zip.py
 ```
+
+El script `scripts/package_openai_zip.py` genera el ZIP limpio para el Portal de OpenAI en `dist/matrixmd-openai-plugin-v<version>.zip` (excluye `.claude-plugin/`, `.mcp.json`, archivos ocultos y cachés). Nota de esquema OpenAI: `extensions["com.openai"].publication.translations.<locale>` acepta únicamente `subtitle` (≤ 30 caracteres) y `description` (≤ 4000 caracteres) — nunca incluyas `displayName` ni claves adicionales.
 
 ## Soporte y enlaces
 

@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "matrixmd",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Plugin oficial de MatrixMD Software para operación clínica, administrativa y financiera de consultorios, clínicas e IPS en Colombia: pacientes, agenda, historia clínica, consentimientos, facturación DIAN, RIPS, inventario, comunicaciones y reportes.",
   "author": {
     "name": "MATRIXMD S.A.S.",
@@ -103,15 +103,13 @@
       },
       "publication": {
         "countries": [],
-        "release_notes": "Version 1.1.0: official MatrixMD brand icons and WCAG-verified colors, directory-ready metadata and disclosures, and 8 specialized skills covering 97 authorized clinic tools.",
+        "release_notes": "Version 1.1.1: fix OpenAI Directory publication.translations schema (subtitle and description only), add deterministic OpenAI ZIP packager, and enforce closed-schema OpenAI contract checks.",
         "translations": {
           "es-ES": {
-            "displayName": "MatrixMD",
             "subtitle": "Gestión clínica y RIPS",
             "description": "Opera las clínicas autorizadas en tu cuenta MatrixMD bajo los permisos exactos de tu rol: pacientes, agenda, historia clínica, consentimientos, facturación electrónica DIAN, RIPS, cobros a entidades, inventario, compras, comunicaciones y reportes."
           },
           "es-419": {
-            "displayName": "MatrixMD",
             "subtitle": "Gestión clínica y RIPS",
             "description": "Opera consultorios, clínicas e IPS autorizadas en tu cuenta MatrixMD respetando tus permisos de perfil: pacientes y EPS, agenda, historia clínica, consentimientos informados, ventas y facturación DIAN, bandeja RIPS, inventario, comunicaciones y reportes."
           }
