@@ -6,10 +6,10 @@ Todas las herramientas de clínica requieren `tenantslug` como primer argumento 
 
 ### A. Identidad, sedes y RIPS legado (6 herramientas)
 
-| Herramienta | R/W | Parámetros clave | Capa 1 (`mcp-api`) + Capa 2 (`legacy-api`) | Respaldo no bloqueante |
+| Herramienta | R/W | Parámetros clave | Capa 1 (MCP) + Capa 2 (backend clínico) | Respaldo no bloqueante |
 | :--- | :---: | :--- | :--- | :--- |
-| `whoami` | R | Ninguno. | OAuth `mcp.tenant`. | Siempre disponible. |
-| `tenant_list` | R | Ninguno. | OAuth `mcp.tenant`. | Siempre disponible. |
+| `whoami` | R | Ninguno. | Sesión autenticada (`mcp.tenant`). | Siempre disponible. |
+| `tenant_list` | R | Ninguno. | Sesión autenticada (`mcp.tenant`). | Siempre disponible. |
 | `permissions_list` | R | `tenantslug`. | Membresía en `tenantslug`. | Consultar al inicio o tras `permission_denied`. |
 | `office_read` | R | `tenantslug`. Lista sedes permitidas para RIPS. | `S29 Reportes RIPS : O1 Ver` (+ `S29 O20` para todas las sedes + `(Todas)`). | Si falta `O20`, trabaja con la sede de sesión devuelta. |
 | `rips_read` | R | Exactamente uno de: `catalog="report_types"`, `submissions=true` (limit 20/100), `submissionId`, o `month` (`MM/yyyy`) + `reportCodes` (`AC`/`AP`) + `officeId?`. | `S29 O1 Ver` (+ `S29 O20` para otra sede). | Con RipsCloud activo, `submissions=true` delega a envíos de RipsCloud. |

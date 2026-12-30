@@ -9,7 +9,7 @@ Administra el registro maestro de pacientes, sus catálogos demográficos colomb
 
 ## 1. Conexión MCP y arranque
 
-- **Servidor MCP incluido:** `matrixmd` (Streamable HTTP `https://mcp.matrixmdsoftware.com/mcp`, OAuth 2.0 PKCE + DCR, alcance `mcp.tenant`). En instalaciones independientes (`npx skills`), configura este servidor MCP antes de ejecutar herramientas.
+- **Conector MCP incluido:** `matrixmd` (conector autenticado de clínica incluido en el complemento, con sesión OAuth de usuario y alcance `mcp.tenant`).
 - **Secuencia de inicio obligatoria:**
   1. Llama `whoami` si necesitas confirmar identidad, alcances o superficie.
   2. Llama `tenant_list` para obtener los `tenantslug` autorizados; pasa `tenantslug` como primer argumento en cada herramienta clínica.

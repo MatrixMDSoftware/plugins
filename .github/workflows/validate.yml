@@ -32,6 +32,8 @@ jobs:
         run: claude plugin validate . --strict
       - name: Validate matrixmd plugin (Claude Code strict)
         run: claude plugin validate ./plugins/matrixmd --strict
+      - name: Validate matrixmd plugin (Anthropic Directory profile strict)
+        run: claude plugin validate ./plugins/matrixmd --profile directory --strict
       - name: Verify skills.sh discovery (all 8 skills, zero skipped)
         run: |
           node -e '

@@ -2,8 +2,8 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "matrixmd",
   "displayName": "MatrixMD",
-  "version": "1.0.0",
-  "description": "Conecta tu asistente con MatrixMD MCP (/mcp) e incluye 8 skills operativos para pacientes, agenda, historia clínica, consentimientos, ventas/DIAN, RIPS/entidades, inventario y comunicaciones.",
+  "version": "1.1.0",
+  "description": "Plugin oficial de MatrixMD Software para operación clínica, administrativa y financiera de consultorios, clínicas e IPS en Colombia: pacientes, agenda, historia clínica, consentimientos, facturación DIAN, RIPS, inventario, comunicaciones y reportes.",
   "author": {
     "name": "MATRIXMD S.A.S.",
     "email": "matrixmd@pahventure.com",
@@ -12,14 +12,17 @@
   "homepage": "https://matrixmdsoftware.com/asistentes/",
   "repository": "https://github.com/MatrixMDSoftware/plugins",
   "license": "MIT",
+  "icon": "./.claude-plugin/icon.png",
+  "privacyPolicyUrl": "https://matrixmdsoftware.com/privacy/",
+  "supportUrl": "https://matrixmdsoftware.com/contact/",
   "keywords": [
     "matrixmd",
     "healthcare",
     "ehr",
+    "colombia",
     "rips",
     "dian",
-    "colombia",
-    "clinic-operations",
+    "clinical-operations",
     "mcp"
   ]
 }

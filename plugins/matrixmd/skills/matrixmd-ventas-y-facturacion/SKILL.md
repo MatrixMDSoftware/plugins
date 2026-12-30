@@ -9,8 +9,8 @@ Guía operativa para caja, facturación a pacientes, facturación electrónica D
 
 ## Conexión MCP y arranque
 
-- **Servidor MCP incluido**: `matrixmd` (Streamable HTTP en `https://mcp.matrixmdsoftware.com/mcp`, OAuth 2.0 Authorization Code + PKCE `S256` + DCR, alcance `mcp.tenant` y `offline_access`).
-- **Servidor sin estado**: toda herramienta de clínica exige `tenantslug` como primer argumento (sin valor por defecto). Cuota por tenant: 200 req/min y 2.000 req/día (zona `America/Bogota`).
+- **Conector MCP incluido**: este plugin incluye el conector autenticado `matrixmd` preconfigurado para clínicas MatrixMD (sesión iniciada con la cuenta del usuario y alcance `mcp.tenant`).
+- **Servidor sin estado**: toda herramienta de clínica exige `tenantslug` como primer argumento (sin valor por defecto). Cuota por tenant: 200 solicitudes/min y 2.000 solicitudes/día (zona `America/Bogota`).
 - **Secuencia de arranque obligatoria**:
   1. Llama `tenant_list` (y `whoami` si necesitas confirmar sujeto, alcances o superficie) para obtener los `tenantslug` autorizados. Si el usuario tiene más de una clínica, confirma cuál usar.
   2. Llama `permissions_list(tenantslug)` al iniciar flujos de escritura o ante el primer `permission_denied` para conocer el rol y las herramientas disponibles sin chocar con bloqueos innecesarios.
@@ -26,7 +26,7 @@ Guía operativa para caja, facturación a pacientes, facturación electrónica D
 2. **Ciclo de estados de `SaleOrders` (`StatusGroup=1`)**:
    - `1 Activa` (borrador): crea el encabezado (`sale_order_write` sin `saleOrderId`) y luego agrega/edita/elimina líneas (`items`, `removeItemIds`) en una actualización. Solo en estado `1` se modifican líneas o se archiva (`status="archived"`, `confirm: true` → `3 Eliminada`, irreversible).
    - `4 Cotizada`: `action="quote"` desde `1` (exige ≥1 ítem). Desde `4` puedes rechazar (`action="reject"` + `quotationRejectionReasonId` → `5 Rechazada`), reabrir (`action="reopen"`, `confirm: true` → `1`) o facturar directo (`action="invoice"`, `confirm: true` → `6 Facturada`).
-   - `2 Cerrada`: `action="close"` desde `1` (exige ≥1 ítem). **Descuenta inventario** de productos (`ManageStock=1`) y BOM de tratamientos (`Treatments_Products`); bloquea si algún stock quedaría negativo. **Los pagos (`payments` / `removePaymentIds`) solo se registran en estado `2 Cerrada`** (se admiten `$0` y ajustes negativos; genera recibo consecutivo). Para editar líneas o facturar vía MCP desde `2`, primero reabre (`action="reopen"` → `1`, reversando stock).
+   - `2 Cerrada`: `action="close"` desde `1` (exige ≥1 ítem). **Descuenta inventario** de productos (`ManageStock=1`) y BOM de tratamientos (`Treatments_Products`); bloquea si algún stock quedaría negativo. **Los pagos (`payments` / `removePaymentIds`) solo se registran en estado `2 Cerrada`** (se admiten `0 COP` y ajustes negativos; genera recibo consecutivo). Para editar líneas o facturar vía MCP desde `2`, primero reabre (`action="reopen"` → `1`, reversando stock).
    - `6 Facturada`: `action="invoice"` (`confirm: true`) **solo desde `1 Activa` o `4 Cotizada`**. Valida resolución DIAN vigente en la sede (`InvoicingResolutions`: activa, fecha dentro de `[StartDate, EndDate]`, consecutivo disponible en `[StartNumber, EndNumber]`), descuenta stock y, si `SystemParams ParamId=15 = 1`, emite la FEV (PahFacturar o FEEL).
 3. **Reglas fiscales colombianas (DIAN / PahFacturar / Sector Salud)**:
    - **Adquirente PahFacturar**: solo admite `FEELValue` en `{12 TI, 13 CC, 22 CE, 31 NIT, 41 Pasaporte, 48 PPT}`. Pacientes con RC, NUIP, MSI o ASI requieren **adquirente tercero** (`BillToThirdParty`) configurado en interfaz web (`#!/SaleOrder/:id`).

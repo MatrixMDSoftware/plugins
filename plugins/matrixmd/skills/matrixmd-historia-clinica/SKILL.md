@@ -9,7 +9,7 @@ Acompaña la documentación clínica completa de una cita (`#!/Appointment/:id`)
 
 ## 1. Conexión MCP y arranque
 
-- **Servidor MCP incluido:** `matrixmd` (Streamable HTTP `https://mcp.matrixmdsoftware.com/mcp`, OAuth 2.0 PKCE + DCR, alcance `mcp.tenant`). En instalaciones independientes (`npx skills`), configura este servidor MCP antes de invocar herramientas.
+- **Conector MCP incluido:** `matrixmd` (conector autenticado de clínica incluido en el complemento, con sesión OAuth de usuario y alcance `mcp.tenant`).
 - **Arranque estándar:**
   1. `whoami` para verificar usuario y alcances si hace falta.
   2. `tenant_list` para obtener el `tenantslug` autorizado (primer argumento en toda herramienta clínica).

@@ -9,8 +9,8 @@ Guía operativa para validar atenciones (RIPS e IHCE), gestionar la bandeja RIPS
 
 ## Conexión MCP y arranque
 
-- **Servidor MCP incluido**: `matrixmd` (Streamable HTTP en `https://mcp.matrixmdsoftware.com/mcp`, OAuth 2.0 Authorization Code + PKCE `S256` + DCR, alcance `mcp.tenant` y `offline_access`).
-- **Servidor sin estado**: toda herramienta de clínica exige `tenantslug` como primer argumento (obtenido de `tenant_list`). Cuota: 200 req/min y 2.000 req/día (`America/Bogota`).
+- **Conector MCP incluido**: este plugin incluye el conector autenticado `matrixmd` preconfigurado para clínicas MatrixMD (sesión iniciada con la cuenta del usuario y alcance `mcp.tenant`).
+- **Servidor sin estado**: toda herramienta de clínica exige `tenantslug` como primer argumento (obtenido de `tenant_list`). Cuota: 200 solicitudes/min y 2.000 solicitudes/día (`America/Bogota`).
 - **Secuencia de arranque**:
   1. Llama `tenant_list` (y `whoami` si necesitas verificar identidad o alcances). Confirma la clínica si el usuario tiene varias.
   2. Llama `permissions_list(tenantslug)` para verificar acceso a herramientas RIPS/Cobros y saber si el usuario es `Administrador` (`isAdmin: true`) o perfil personalizado.
@@ -95,8 +95,8 @@ Todas las escrituras hacia RipsCloud, DIAN o Ministerio requieren `confirm: true
 
 ## Límites de alcance (UI web — IHCE, Compliance y administración)
 
-Operaciones que **no** tienen herramienta en `/mcp` y requieren la interfaz web de MatrixMD:
+Operaciones que **no** tienen herramienta en el conector MCP de clínica y requieren la interfaz web de MatrixMD:
 - **Enlazar pagadores/contratos con RipsCloud** y ver/listar/anular con Nota Crédito cuentas ya facturadas (`ListCuentas`, `GetCuenta`, `VoidCuenta`, `AssignBilling`): `#!/PagadoresContratos` y `#!/CobrosEntidades`.
 - **IHCE (Resolución 1888 / RDA)**: MCP valida pre-cierre vía `rips_validate` y muestra incidencias vía `rips_service_get`, pero configurar credenciales REPS, cambiar ambiente `sandbox`/`production`, habilitar IHCE, revisar la bandeja `#!/IhcePending`, reintentar RDA y usar el visor externo IHCE (exclusivo de profesionales de salud con documento registrado) se realizan en `Configuración → Interoperabilidad IHCE (RDA)` y `#!/IhcePending`.
-- **Certificados firmados de Cumplimiento (`compliance-api`)**: emitir/descargar los 8 certificados firmados con QR/JWS (Términos, Política de Datos, Privacidad, Seguridad, Garantía, Licencia, Capacitación, Gobierno de Datos IHCE; vigencia 30 días, requieren sede principal con razón social y NIT) se gestiona desde la sección de Cumplimiento en web.
-- **Importar snapshots globales de catálogo SISPRO (`rips_catalog_import`)**: exclusivo de la superficie administrativa `/mcp/admin`.
+- **Certificados firmados de Cumplimiento (módulo web de Cumplimiento)**: emitir u obtener los 8 certificados firmados con QR/JWS (Términos, Política de Datos, Privacidad, Seguridad, Garantía, Licencia, Capacitación, Gobierno de Datos IHCE; vigencia 30 días, requieren sede principal con razón social y NIT) se gestiona desde la sección de Cumplimiento en web.
+- **Importar snapshots globales de catálogo SISPRO (`rips_catalog_import`)**: exclusivo de la administración interna de plataforma.

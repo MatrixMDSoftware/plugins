@@ -32,7 +32,7 @@
 
 ## 3. Verificación de autenticidad
 
-Cualquier PDF sellado (presencial, remoto o escaneado) puede verificarse mediante su código QR o URL `/{tenant}/App/DocumentVerify/{documentId}`, que valida:
+Cualquier PDF sellado (presencial, remoto o escaneado) puede verificarse mediante su código QR o la ruta `/{tenant}/App/DocumentVerify/{documentId}`, que valida:
 1. Integridad criptográfica de la firma JWS (`signatureValid`).
 2. Coincidencia del hash SHA-256 del archivo PDF (`fileMatches` y `archiveStatus: "match"` contra almacenamiento).
 3. Integridad del bloque de evidencia (`evidenceValid`) para firmas remotas y escaneos.

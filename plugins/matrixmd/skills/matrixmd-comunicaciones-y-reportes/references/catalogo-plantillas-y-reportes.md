@@ -1,6 +1,6 @@
 # Catálogo de Campañas, 11 Reportes, Auditoría y Límites UI
 
-## 1. Reglas de Campañas (`eevee-api` vía `/mcp`)
+## 1. Reglas de Campañas (servicio de campañas vía MCP)
 
 ### Medios e Imágenes IA (`campaign_media_*`)
 - Formatos soportados: `jpeg`, `png` (límite de subida 5 MB).
@@ -9,12 +9,12 @@
   - `square` (1024×1024): publicaciones o piezas cuadradas.
   - `portrait` (1024×1536): piezas verticales.
 - Hasta **4 `referenceMediaIds`** para consistencia visual/marca.
-- Errores frecuentes: `402 AiBudgetDenied` (presupuesto de IA agotado), `422 unsupported_funding_route`, `502 ai_provider_unavailable`.
+- Errores frecuentes: límite de presupuesto de IA agotado (`402 AiBudgetDenied`), `422 unsupported_funding_route`, `502 ai_provider_unavailable`.
 
 ### Correo Electrónico (`email_template_*`)
 - Categorías: `marketing` (por defecto — promociones, cumpleaños, campañas) y `transactional` (avisos operativos, recordatorios).
 - Variables: sintaxis `{{variable}}` en `subject` y `body` (HTML hasta 50.000 caracteres).
-- Envío (`action="send"`): 1 a **200 `recipients`** por llamada, hasta **20 `bcc`**, envío concurrente (6 a la vez) vía SMTP con resultado por destinatario (`ok`, `correlationId`, `from`, `error`).
+- Envío (`action="send"`): 1 a **200 `recipients`** por llamada, hasta **20 `bcc`**, envío concurrente (6 a la vez) vía correo saliente con resultado por destinatario (`ok`, `correlationId`, `from`, `error`).
 
 ### WhatsApp Business (`whatsapp_template_*`)
 - Nombre: estrictamente `^[a-z0-9_]+$` (sin espacios, tildes ni mayúsculas). Idioma por defecto: `es_CO`.
@@ -57,9 +57,9 @@ Todos los reportes devuelven metadatos de paginación (`totalCount`, `hasMore`, 
 - **`source: "mcp"`**: consulta `DbMcpQueryHistory` — historial de herramientas/consultas ejecutadas por MCP, filtrable por `operation: "read" | "write"`.
 - **Paginación**: `page` (1-based) y `pageSize` (1..100, por defecto 25).
 
-## 4. Capacidades exclusivas de Interfaz Web (sin herramienta en `/mcp`)
+## 4. Capacidades exclusivas de Interfaz Web (sin herramienta en MCP)
 
-- **MatrixMD Engage (`engage-web` / `engage-api`)**: bandeja omnicanal (hilos en vivo de WhatsApp, Facebook, Instagram, Livechat), cuentas/carpetas de correo entrante, configuración del agente IA conversacional y rutinas automáticas.
-- **Integraciones (`integrations-api`)**: conexión OAuth de WABA/Meta, Facebook, Instagram, X/Twitter y llaves OpenRouter.
-- **Cuenta y Presupuesto IA (`account-api`)**: visualización de saldo de créditos IA, límites por clínica/canal, compras de créditos y recarga automática.
-- **Cumplimiento (`compliance-api`)**: emisión y descarga de los 8 certificados firmados con JWS/QR (`TERMS_OF_USE`, `DATA_TREATMENT_POLICY`, `PRIVACY_NOTICE`, `INFORMATION_SECURITY_CERTIFICATE`, `INFORMATION_GUARANTEE_CERTIFICATE`, `SOFTWARE_LICENSE_CERTIFICATE`, `TRAINING_CERTIFICATE`, `IHCE_DATA_GOVERNANCE_POLICY`; vigencia 30 días, requieren sede principal con NIT) y verificación de sellos de exportación (`/v/:code`, `/exports/:code`).
+- **MatrixMD Engage**: bandeja omnicanal (hilos en vivo de WhatsApp, Facebook, Instagram, Livechat), cuentas/carpetas de correo entrante, configuración del agente IA conversacional y rutinas automáticas.
+- **Integraciones de MatrixMD**: vinculación de cuentas WABA/Meta, Facebook, Instagram, X/Twitter y llaves de proveedor IA.
+- **Cuenta y Presupuesto IA**: visualización de saldo de créditos IA, límites por clínica/canal, compras de créditos y recarga automática.
+- **Módulo web de Cumplimiento**: emisión y exportación de los 8 certificados firmados con JWS/QR (`TERMS_OF_USE`, `DATA_TREATMENT_POLICY`, `PRIVACY_NOTICE`, `INFORMATION_SECURITY_CERTIFICATE`, `INFORMATION_GUARANTEE_CERTIFICATE`, `SOFTWARE_LICENSE_CERTIFICATE`, `TRAINING_CERTIFICATE`, `IHCE_DATA_GOVERNANCE_POLICY`; vigencia 30 días, requieren sede principal con NIT) y verificación de sellos de exportación.

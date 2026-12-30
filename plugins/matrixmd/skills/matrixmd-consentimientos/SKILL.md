@@ -9,7 +9,7 @@ Ejecuta el flujo presencial de diligenciamiento, vista previa, firma y guardado 
 
 ## 1. Conexión MCP y arranque
 
-- **Servidor MCP incluido:** `matrixmd` (Streamable HTTP `https://mcp.matrixmdsoftware.com/mcp`, OAuth 2.0 PKCE + DCR, alcance `mcp.tenant`). En instalaciones independientes (`npx skills`), configura este servidor MCP antes de invocar herramientas.
+- **Conector MCP incluido:** `matrixmd` (conector autenticado de clínica incluido en el complemento, con sesión OAuth de usuario y alcance `mcp.tenant`).
 - **Arranque estándar:**
   1. `whoami` para confirmar identidad y alcances cuando haga falta.
   2. `tenant_list` para obtener el `tenantslug` autorizado (primer argumento en toda herramienta clínica).
@@ -19,7 +19,7 @@ Ejecuta el flujo presencial de diligenciamiento, vista previa, firma y guardado 
 
 ### Paso 1 — Descubrir la plantilla activa (`consent_read`)
 - Lista o busca plantillas activas (Pantalla 41) con `consent_read(tenantslug, query=...)`.
-- **Alcance real:** `consent_read` devuelve **únicamente metadatos de plantillas y campos**; **NO** consulta ni descarga consentimientos ya firmados de un paciente (`Patients_DocumentsAssent`).
+- **Alcance real:** `consent_read` devuelve **únicamente metadatos de plantillas y campos**; **NO** consulta ni obtiene consentimientos ya firmados de un paciente (`Patients_DocumentsAssent`).
 
 ### Paso 2 — Leer el contrato exacto de campos (`consent_read`)
 - Llama `consent_read(tenantslug, documentAssentId=...)` (Pantalla 42) para obtener todos los campos activos: `DocumentsAssentFieldName`, `DocumentsAssentFieldType`, `Required`, `DocumentsAssentFieldController` y relaciones `REL`.

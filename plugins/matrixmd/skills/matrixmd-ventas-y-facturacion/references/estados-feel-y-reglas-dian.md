@@ -50,7 +50,7 @@
   - `01` — Copago
   - `02` — Cuota moderadora
   - `03` — Pago compartido en planes voluntarios de salud
-  - `05` — No aplica (monto `$0`, `estado="no_aplica"`)
+  - `05` — No aplica (monto `0 COP`, `estado="no_aplica"`)
 - **Estados admitidos en `cobros_recaudo_create`**:
   - `recaudado`: cobrado al paciente (`valor` entero COP).
   - `no_cobrado`: no se recaudó (exige `motivoNoCobro`).

@@ -5,12 +5,12 @@ description: Gestiona campañas de marketing y comunicación clínica (bibliotec
 
 # Comunicaciones, Campañas, Reportes y Auditoría en MatrixMD
 
-Guía operativa para campañas de correo electrónico y WhatsApp Business (a través de `eevee-api`), generación de imágenes con IA, reportes gerenciales/CRM/financieros y trazabilidad en el log de auditoría de MatrixMD.
+Guía operativa para campañas de correo electrónico y WhatsApp Business, generación de imágenes con IA, reportes gerenciales/CRM/financieros y trazabilidad en el log de auditoría de MatrixMD.
 
 ## Conexión MCP y arranque
 
-- **Servidor MCP incluido**: `matrixmd` (Streamable HTTP en `https://mcp.matrixmdsoftware.com/mcp`, OAuth 2.0 Authorization Code + PKCE `S256` + DCR, alcance `mcp.tenant` y `offline_access`).
-- **Servidor sin estado**: toda herramienta de clínica exige `tenantslug` como primer argumento (obtenido de `tenant_list`). Cuota por tenant: 200 req/min y 2.000 req/día (`America/Bogota`).
+- **Conector MCP incluido**: este plugin incluye el conector autenticado `matrixmd` preconfigurado para clínicas MatrixMD (sesión iniciada con la cuenta del usuario y alcance `mcp.tenant`).
+- **Servidor sin estado**: toda herramienta de clínica exige `tenantslug` como primer argumento (obtenido de `tenant_list`). Cuota por tenant: 200 solicitudes/min y 2.000 solicitudes/día (`America/Bogota`).
 - **Secuencia de arranque**:
   1. Llama `tenant_list` (y `whoami` si necesitas confirmar cuenta o alcances). Confirma la clínica si el usuario tiene más de una.
   2. Llama `permissions_list(tenantslug)` al iniciar un tablero de reportes o una campaña, o ante el primer `permission_denied`. Recuerda que tener `report_read` en `permissions_list` **no** garantiza acceso a los 11 reportes (cada reporte valida su propia pantalla).
@@ -23,15 +23,15 @@ Guía operativa para campañas de correo electrónico y WhatsApp Business (a tra
 2. Genera imágenes con `campaign_media_write(action="generate", prompt, name?, aspectRatio?, quality?, format?, referenceMediaIds?)`:
    - `aspectRatio`: `landscape` (1536×1024, **recomendado** para banners de correo y encabezados de WhatsApp), `square` (1024×1024), `portrait` (1024×1536).
    - `referenceMediaIds`: hasta 4 UUIDs existentes para mantener identidad visual o logotipo.
-   - **Presupuesto de IA**: la generación consume créditos de IA de la clínica. Si el saldo está agotado, devuelve **HTTP 402 (`AiBudgetDenied`)** — indícale al administrador recargar o ajustar límites en la interfaz de Cuenta y Presupuesto IA de MatrixMD y reutiliza imágenes existentes de `campaign_media_read`.
+   - **Presupuesto de IA**: la generación consume créditos de IA de la clínica. Si el saldo está agotado, devuelve un **error de límite de presupuesto de IA (402 `AiBudgetDenied`)** — indícale al administrador recargar o ajustar límites en la interfaz de Cuenta y Presupuesto IA de MatrixMD y reutiliza imágenes existentes de `campaign_media_read`.
 3. Eliminar imágenes (`action="delete"`, `confirm: true`) exige permiso especial de eliminación en Eevee (`[mmd:eevee.delete]`).
 
 ### 2. Plantillas y campañas de correo electrónico (`email_template_read`, `email_template_write`)
 
 1. Llama `email_template_read` sin `templateId` para listar plantillas y **verificar si el envío de correo está habilitado** en la clínica (o pasa `templateId` para leer el HTML completo).
-2. Crea (`action="create"`) o actualiza (`action="update"`) con `name`, `category` (`marketing` para campañas/promos o `transactional` para avisos operativos/recordatorios), `subject`, `body` (HTML con variables `{{nombre}}` e `<img src="...">` usando URLs HTTPS de `campaign_media_read/write`) y `replyTo?`.
+2. Crea (`action="create"`) o actualiza (`action="update"`) con `name`, `category` (`marketing` para campañas/promos o `transactional` para avisos operativos/recordatorios), `subject`, `body` (HTML con variables `{{nombre}}` e `<img src="...">` usando la imagen pública devuelta por `campaign_media_read/write`) y `replyTo?`.
 3. Envía con `email_template_write(action="send", templateId, recipients, bcc?, confirm: true)`:
-   - Máximo **200 destinatarios** por llamada (`{ to, variables? }`) y hasta **20 `bcc`**. Se procesa concurrentemente (de a 6) vía SMTP devolviendo resultado individual `{ to, ok, correlationId, error }`.
+   - Máximo **200 destinatarios** por llamada (`{ to, variables? }`) y hasta **20 `bcc`**. Se procesa concurrentemente (de a 6) vía correo saliente devolviendo resultado individual `{ to, ok, correlationId, error }`.
 
 ### 3. Plantillas Meta y envíos masivos de WhatsApp (`whatsapp_template_read`, `whatsapp_template_write`)
 
@@ -70,7 +70,7 @@ Para catálogos completos de parámetros, límites y permisos consulta:
 
 ## Manejo no bloqueante de permisos (RBAC en 2 capas)
 
-`mcp-api` valida en Capa 1; **`eevee-api` vuelve a validar en Capa 2** las eliminaciones con Screen 64 `[mmd:eevee.delete]`, y `legacy-api` valida `audit_log_read` (`#!/ReportAudit` o `RoleId=1`). **Nunca reintentes una herramienta denegada.**
+El servidor MCP valida en Capa 1; **el servicio de campañas vuelve a validar en Capa 2** las eliminaciones con Screen 64 `[mmd:eevee.delete]`, y el backend clínico valida `audit_log_read` (`#!/ReportAudit` o `RoleId=1`). **Nunca reintentes una herramienta denegada.**
 
 Rutas de degradación limpia:
 - **Falta `[mmd:eevee.delete]` (`action="delete"` en media, correo o WhatsApp)**: muy común en `Médico`, `Asistente` y `Supervisor`, que sí tienen `Pacientes Ver/Editar` para crear y enviar. En lugar de borrar, **edita la plantilla en su lugar** (`update`/`edit`) o deja el borrador/imagen sin usar y entrega los IDs a un Administrador para limpieza.
@@ -90,8 +90,8 @@ Antes de enviar mensajes a pacientes reales o eliminar recursos, muestra un resu
 
 ## Límites de alcance (UI web — Engage, Integraciones, Presupuesto IA y Compliance)
 
-Operaciones que **no** están en `/mcp` y se realizan en sus aplicaciones web:
+Operaciones que **no** están en el conector MCP de clínica y se realizan en sus aplicaciones web:
 - **Bandeja omnicanal y chats en vivo (MatrixMD Engage)**: responder hilos de WhatsApp/Instagram/Facebook/Livechat, consultar cuentas y carpetas de correo entrante, configurar respuestas automáticas del agente IA y rutinas programadas.
-- **Conexiones OAuth, redes sociales y WABA (Integraciones de MatrixMD)**: vincular nuevas líneas de WhatsApp Business, páginas de Facebook/Instagram, cuentas de X o llaves de proveedor IA (requiere permiso de integraciones de organización o administrador).
-- **Presupuesto IA, límites por canal, recargas y autorecarga (Cuenta de MatrixMD)**: gestionar créditos de IA y topes mensuales cuando aparezca HTTP 402 `AiBudgetDenied`.
-- **Certificados firmados de Cumplimiento (Portal de Cumplimiento MatrixMD)**: emitir o descargar los 8 documentos legales/seguridad firmados con JWS/QR (vigencia 30 días, requieren sede principal con razón social y NIT) y sellos de exportación de datos.
+- **Conexiones de canales, redes sociales y WABA (Integraciones de MatrixMD)**: vincular nuevas líneas de WhatsApp Business, páginas de Facebook/Instagram, cuentas de X o llaves de proveedor IA (requiere permiso de integraciones de organización o administrador).
+- **Presupuesto IA, límites por canal, recargas y autorecarga (Cuenta de MatrixMD)**: gestionar créditos de IA y topes mensuales cuando aparezca un error de límite de presupuesto de IA (`402 AiBudgetDenied`).
+- **Certificados firmados de Cumplimiento (módulo web de Cumplimiento)**: emitir u obtener los 8 documentos legales/seguridad firmados con JWS/QR (vigencia 30 días, requieren sede principal con razón social y NIT) y sellos de exportación de datos.

@@ -5,6 +5,7 @@ Run with: python3 -B -m unittest discover -s tests -v
 
 import json
 import re
+import struct
 import unittest
 from pathlib import Path
 from urllib.parse import urlparse
@@ -162,6 +163,10 @@ CLAUDE_PLUGIN_ALLOWED_KEYS = frozenset(
         "homepage",
         "repository",
         "license",
+        "icon",
+        "privacyPolicyUrl",
+        "supportUrl",
+        "termsOfServiceUrl",
         "keywords",
         "metadata",
         "defaultEnabled",
@@ -202,6 +207,7 @@ CLAUDE_RESERVED_NAMES = frozenset(
 
 KEBAB_NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 AGENT_PLUGIN_NAME_RE = re.compile(r"^[a-z0-9](?:[a-z0-9.-]{0,62}[a-z0-9])?$")
+HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 SECRET_RE = re.compile(
     r"(?:sk_(?:live|test)_[A-Za-z0-9]{10,}|ghp_[A-Za-z0-9]{20,}|Authorization\s*:\s*Bearer\s+[A-Za-z0-9._-]{16,})",
     re.IGNORECASE,
@@ -209,10 +215,49 @@ SECRET_RE = re.compile(
 MD_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 FENCED_CODE_RE = re.compile(r"```[\s\S]*?```")
 INLINE_CODE_RE = re.compile(r"`[^`]*`")
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+ANTHROPIC_SKILL_FORBIDDEN_PATTERNS = {
+    "url": re.compile(r"https?://", re.IGNORECASE),
+    "bare_domain": re.compile(
+        r"\b(?:[a-z0-9-]+\.)*matrixmdsoftware\.com\b", re.IGNORECASE
+    ),
+    "email": re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"),
+    "config_filename": re.compile(
+        r"(?:\.mcp\.json|\bmcp\.json\b|\bplugin\.json\b|\bsettings\.json\b)",
+        re.IGNORECASE,
+    ),
+    "env_var": re.compile(r"\$[A-Z_][A-Z0-9_]{2,}"),
+    "policy_trigger": re.compile(
+        r"\b(?:npx|npm|curl|shell|commands?|comandos?|https?|http\s+put|install|instalar|"
+        r"download|descargar|environment\s+variables?|passwords?|private\s+keys?)\b|"
+        r"Official\s+Claude\s+plugin",
+        re.IGNORECASE,
+    ),
+}
 
 
 def load_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def read_png_dimensions(path: Path) -> tuple[int, int, int]:
+    raw = path.read_bytes()
+    if len(raw) < 24 or raw[:8] != PNG_SIGNATURE or raw[12:16] != b"IHDR":
+        raise ValueError(f"{path} is not a valid PNG image")
+    width, height = struct.unpack(">II", raw[16:24])
+    return width, height, len(raw)
+
+
+def contrast_ratio(hex_a: str, hex_b: str) -> float:
+    def lum(h: str) -> float:
+        h = h.lstrip("#")
+        channels = [int(h[i : i + 2], 16) / 255.0 for i in (0, 2, 4)]
+        lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+        return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+    l1, l2 = sorted((lum(hex_a), lum(hex_b)), reverse=True)
+    return (l1 + 0.05) / (l2 + 0.05)
 
 
 def parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
@@ -542,6 +587,136 @@ class CustomerPluginsContractTests(unittest.TestCase):
             missing,
             [],
             f"Missing /mcp tenant tools in plugins/matrixmd/skills: {missing}",
+        )
+
+    def test_brand_png_assets_and_icons(self):
+        plugin_dir = PLUGINS_DIR / "matrixmd"
+        required_pngs = [
+            ".claude-plugin/icon.png",
+            "assets/icon.png",
+            "assets/icon-dark.png",
+            "assets/logo.png",
+            "assets/logo-dark.png",
+        ]
+        for rel in required_pngs:
+            path = plugin_dir / rel
+            self.assertTrue(path.is_file(), f"Missing PNG asset {path}")
+            width, height, size_bytes = read_png_dimensions(path)
+            self.assertEqual((width, height), (512, 512), f"{path} must be 512x512, got {width}x{height}")
+            self.assertLess(size_bytes, 2 * 1024 * 1024, f"{path} exceeds 2 MB ({size_bytes} bytes)")
+
+    def test_openai_directory_store_gate_metadata(self):
+        plugin_dir = PLUGINS_DIR / "matrixmd"
+        root_manifest = load_json(plugin_dir / "plugin.json")
+        openai_ext = root_manifest.get("extensions", {}).get("com.openai", {})
+        iface = openai_ext.get("interface", {})
+
+        self.assertTrue(1 <= len(iface.get("displayName", "")) <= 30)
+        self.assertTrue(
+            1 <= len(iface.get("shortDescription", "")) <= 30,
+            f"shortDescription exceeds 30 chars: {iface.get('shortDescription')!r}",
+        )
+        self.assertTrue(1 <= len(iface.get("longDescription", "")) <= 4000)
+
+        brand_light = iface.get("brandColor", "")
+        brand_dark = iface.get("brandColorDark", "")
+        self.assertRegex(brand_light, HEX_COLOR_RE)
+        self.assertRegex(brand_dark, HEX_COLOR_RE)
+        self.assertGreaterEqual(contrast_ratio(brand_light, "#FFFFFF"), 2.0)
+        self.assertGreaterEqual(contrast_ratio(brand_dark, "#212121"), 2.0)
+
+        for url_key in ("websiteURL", "supportURL", "privacyPolicyURL", "termsOfServiceURL"):
+            parsed = urlparse(iface.get(url_key, ""))
+            self.assertEqual(parsed.scheme, "https", f"{url_key} must be https")
+            self.assertEqual(parsed.hostname, "matrixmdsoftware.com", f"{url_key} host mismatch")
+
+        for icon_key in ("composerIcon", "composerIconDark", "logo", "logoDark"):
+            rel = iface.get(icon_key, "")
+            self.assertTrue(rel.startswith("./assets/") and rel.endswith(".png"), f"Bad {icon_key}: {rel!r}")
+            self.assertTrue((plugin_dir / rel.removeprefix("./")).is_file(), f"Missing {icon_key} file {rel}")
+
+        prompts = iface.get("defaultPrompt", [])
+        self.assertTrue(1 <= len(prompts) <= 3)
+        for prompt in prompts:
+            self.assertTrue(1 <= len(prompt) <= 128)
+            self.assertNotIn("@", prompt)
+
+        review = openai_ext.get("review", {})
+        self.assertNotIn("test_credentials", review)
+        self.assertNotIn("reviewer_instructions", review)
+        self.assertIs(review.get("commerce"), False)
+        self.assertTrue(isinstance(review.get("commerce_description"), str) and review["commerce_description"].strip())
+
+        cases = review.get("test_cases", {})
+        pos = cases.get("positive", [])
+        neg = cases.get("negative", [])
+        self.assertEqual(len(pos), 5, f"Expected exactly 5 positive review cases, got {len(pos)}")
+        self.assertEqual(len(neg), 3, f"Expected exactly 3 negative review cases, got {len(neg)}")
+        for case in pos:
+            for key in ("description", "prompt", "tools_triggered", "expected_behavior"):
+                self.assertTrue(isinstance(case.get(key), str) and case[key].strip(), f"Missing {key} in positive case")
+            tools = [t.strip() for t in case["tools_triggered"].split(",") if t.strip()]
+            self.assertTrue(tools, "Positive review case must list tools_triggered")
+            for tool in tools:
+                self.assertIn(tool, EXPECTED_TENANT_MCP_TOOLS, f"Unknown /mcp tool in review case: {tool!r}")
+        for case in neg:
+            for key in ("description", "prompt"):
+                self.assertTrue(isinstance(case.get(key), str) and case[key].strip(), f"Missing {key} in negative case")
+
+        pub = openai_ext.get("publication", {})
+        self.assertEqual(pub.get("countries"), [])
+        self.assertTrue(isinstance(pub.get("release_notes"), str) and pub["release_notes"].strip())
+        translations = pub.get("translations", {})
+        for locale in ("es-ES", "es-419"):
+            self.assertIn(locale, translations, f"Missing translation {locale}")
+            entry = translations[locale]
+            self.assertTrue(1 <= len(entry.get("displayName", "")) <= 30)
+            self.assertTrue(
+                1 <= len(entry.get("subtitle", "")) <= 30,
+                f"Translation {locale} subtitle exceeds 30 chars: {entry.get('subtitle')!r}",
+            )
+            self.assertTrue(isinstance(entry.get("description"), str) and entry["description"].strip())
+
+    def test_anthropic_directory_manifest_and_readme(self):
+        plugin_dir = PLUGINS_DIR / "matrixmd"
+        claude_manifest = load_json(plugin_dir / ".claude-plugin/plugin.json")
+        self.assertEqual(claude_manifest.get("icon"), "./.claude-plugin/icon.png")
+        self.assertEqual(claude_manifest.get("privacyPolicyUrl"), "https://matrixmdsoftware.com/privacy/")
+        self.assertEqual(claude_manifest.get("supportUrl"), "https://matrixmdsoftware.com/contact/")
+
+        readme_text = (plugin_dir / "README.md").read_text(encoding="utf-8")
+        no_code = FENCED_CODE_RE.sub("", readme_text)
+        self.assertGreaterEqual(len(no_code.split()), 40, "plugins/matrixmd/README.md must have >= 40 words")
+        self.assertNotIn("```", readme_text, "plugins/matrixmd/README.md must not include raw code/JSON blocks")
+        self.assertNotIn("/plugin install", readme_text)
+        self.assertNotIn("mcp.matrixmdsoftware.com", readme_text)
+        self.assertNotIn("auth.matrixmdsoftware.com", readme_text)
+        for required_phrase in (
+            "Read & search",
+            "Create, update & archive/delete",
+            "State changes",
+            "Send / publish",
+            "Permissions & audit",
+            "https://matrixmdsoftware.com/asistentes/",
+            "https://matrixmdsoftware.com/privacy/",
+            "https://matrixmdsoftware.com/terms/",
+        ):
+            self.assertIn(required_phrase, readme_text, f"Missing directory disclosure {required_phrase!r} in README")
+
+    def test_anthropic_directory_skills_text_policy(self):
+        skills_root = PLUGINS_DIR / "matrixmd" / "skills"
+        violations: list[str] = []
+        for md_file in sorted(skills_root.rglob("*.md")):
+            rel = md_file.relative_to(ROOT)
+            text = md_file.read_text(encoding="utf-8")
+            for label, rx in ANTHROPIC_SKILL_FORBIDDEN_PATTERNS.items():
+                matches = sorted(set(m.group(0) for m in rx.finditer(text)))
+                if matches:
+                    violations.append(f"{rel} [{label}]: {matches}")
+        self.assertEqual(
+            violations,
+            [],
+            "Anthropic Directory policy violations in plugins/matrixmd/skills:\n" + "\n".join(violations),
         )
 
 

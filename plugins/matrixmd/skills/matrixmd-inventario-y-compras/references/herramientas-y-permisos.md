@@ -4,10 +4,10 @@ Todas las herramientas de clínica requieren `tenantslug` como primer argumento 
 
 ## Inventario exacto de herramientas MCP (15 herramientas)
 
-| Herramienta | R/W | Parámetros clave y límites | Permiso requerido (`mcp-api` y `legacy-api`) | Respaldo no bloqueante |
+| Herramienta | R/W | Parámetros clave y límites | Permiso requerido (MCP y backend clínico) | Respaldo no bloqueante |
 | :--- | :---: | :--- | :--- | :--- |
-| `whoami` | R | Ninguno. Identidad del token. | OAuth `mcp.tenant`. | Siempre disponible. |
-| `tenant_list` | R | Ninguno. Lista de `tenantslug`. | OAuth `mcp.tenant`. | Siempre disponible. |
+| `whoami` | R | Ninguno. Identidad del token. | Sesión autenticada (`mcp.tenant`). | Siempre disponible. |
+| `tenant_list` | R | Ninguno. Lista de `tenantslug`. | Sesión autenticada (`mcp.tenant`). | Siempre disponible. |
 | `permissions_list` | R | `tenantslug`. Rol y herramientas habilitadas. | Membresía en `tenantslug`. | Consultar al inicio o tras `permission_denied`. |
 | `clinic_list_read` | R | `list="taxes"`, `taxGroupId` (`1` IVA, `2` INC); opcional `id` o `query` (search), `limit` def 20/max 100, `offset`. | `S7 Pacientes O1` **o** cualquier permiso de `product_read/write` **o** `treatment_read/write`. | Se habilita automáticamente para perfiles de productos/tratamientos incluso sin acceso a Pacientes. |
 | `product_read` | R | `productId` (get); `query` (search por id, nombre, código de barras o comentarios); o list (`limit` 20/100, `offset`). Incluye `Cost`, `BaseCost`, IVA/INC, `PurchaseCost`, `ManageStock`, `StockUnits`, `StockUnitsAlert`. | `S35 Productos : O1 Ver` **o** `S56 Panel de Productos : O1 Ver`. | Si falta lectura de productos, intenta `stock_read` (S44) si está habilitado. |
