@@ -34,10 +34,22 @@ jobs:
         run: claude plugin validate ./plugins/matrixmd --strict
       - name: Verify skills.sh discovery (all 8 skills, zero skipped)
         run: |
-          output="$(npx -y skills add . --list 2>&1)"
-          printf '%s\n' "$output"
-          if printf '%s' "$output" | grep -q 'SKILLS_SKILL_SKIPPED'; then
-            echo "skills CLI skipped one or more SKILL.md files" >&2
-            exit 1
-          fi
-          printf '%s' "$output" | grep -q 'Found 8 skills'
+          node -e '
+            const { spawnSync } = require("node:child_process");
+            const res = spawnSync("npx", ["-y", "skills", "add", ".", "--list"], {
+              encoding: "utf8",
+              env: { ...process.env, NO_COLOR: "1" },
+            });
+            const combined = `${res.stdout || ""}${res.stderr || ""}`;
+            process.stdout.write(combined);
+            if (res.status !== 0) process.exit(res.status || 1);
+            const clean = combined.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "");
+            if (clean.includes("SKILLS_SKILL_SKIPPED")) {
+              console.error("skills CLI skipped one or more SKILL.md files");
+              process.exit(1);
+            }
+            if (!clean.includes("Found 8 skills")) {
+              console.error("Expected Found 8 skills in skills CLI output");
+              process.exit(1);
+            }
+          '
