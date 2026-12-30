@@ -1,0 +1,549 @@
+"""Offline contract tests for MatrixMDSoftware/plugins.
+
+Run with: python3 -B -m unittest discover -s tests -v
+"""
+
+import json
+import re
+import unittest
+from pathlib import Path
+from urllib.parse import urlparse
+
+ROOT = Path(__file__).resolve().parents[1]
+PLUGINS_DIR = ROOT / "plugins"
+
+EXPECTED_PLUGINS = ["matrixmd"]
+EXPECTED_SKILLS = {
+    "matrixmd": [
+        "matrixmd-agenda-y-citas",
+        "matrixmd-comunicaciones-y-reportes",
+        "matrixmd-consentimientos",
+        "matrixmd-historia-clinica",
+        "matrixmd-inventario-y-compras",
+        "matrixmd-pacientes",
+        "matrixmd-rips-y-cobros-entidades",
+        "matrixmd-ventas-y-facturacion",
+    ]
+}
+
+EXPECTED_MCP_URLS = {
+    "matrixmd": {
+        "matrixmd": "https://mcp.matrixmdsoftware.com/mcp",
+    }
+}
+
+EXPECTED_TENANT_MCP_TOOLS = frozenset(
+    {
+        "alert_read",
+        "alert_write",
+        "appointment_read",
+        "appointment_type_read",
+        "appointment_type_write",
+        "appointment_write",
+        "audit_log_read",
+        "availability_read",
+        "campaign_media_read",
+        "campaign_media_write",
+        "clinic_list_read",
+        "cobros_cuenta_cancel",
+        "cobros_cuenta_create",
+        "cobros_cuenta_file",
+        "cobros_cuenta_invoice",
+        "cobros_cuenta_payment",
+        "cobros_cuenta_send",
+        "cobros_glosa_create",
+        "cobros_glosa_decide",
+        "cobros_glosa_list",
+        "cobros_pending_list",
+        "cobros_recaudo_create",
+        "cobros_recaudo_defaults",
+        "cobros_recaudo_list",
+        "consent_read",
+        "consent_write",
+        "consulting_room_read",
+        "consulting_room_write",
+        "convenios_get",
+        "convenios_list",
+        "convenios_pending_billing",
+        "convenios_resolve_tariff",
+        "convenios_save",
+        "email_template_read",
+        "email_template_write",
+        "eps_read",
+        "eps_write",
+        "equipment_read",
+        "equipment_write",
+        "formula_read",
+        "formula_write",
+        "icd_read",
+        "laboratory_read",
+        "laboratory_write",
+        "medic_read",
+        "medic_write",
+        "medicine_read",
+        "medicine_write",
+        "office_read",
+        "patient_create_basic",
+        "patient_read",
+        "patient_treatment_read",
+        "patient_treatment_write",
+        "patient_write",
+        "permissions_list",
+        "product_read",
+        "product_write",
+        "provider_read",
+        "provider_write",
+        "purchase_order_read",
+        "purchase_order_write",
+        "report_read",
+        "rips_catalog_get",
+        "rips_catalog_history",
+        "rips_catalog_sync",
+        "rips_correction_apply",
+        "rips_correction_history",
+        "rips_envio_get",
+        "rips_envio_list",
+        "rips_envio_reconcile",
+        "rips_envio_replace",
+        "rips_envio_send",
+        "rips_link_status",
+        "rips_lote_create",
+        "rips_lote_preview",
+        "rips_no_reportable_mark",
+        "rips_pending_list",
+        "rips_read",
+        "rips_service_get",
+        "rips_sin_factura_send",
+        "rips_validate",
+        "rips_write",
+        "sale_order_read",
+        "sale_order_write",
+        "stock_read",
+        "stock_write",
+        "tarifarios_delete",
+        "tarifarios_list",
+        "tarifarios_save",
+        "tenant_list",
+        "treatment_read",
+        "treatment_write",
+        "visit_read",
+        "visit_write",
+        "whatsapp_template_read",
+        "whatsapp_template_write",
+        "whoami",
+    }
+)
+
+AGENT_PLUGINS_1_0_PLUGIN_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
+AGENT_PLUGINS_1_0_MCP_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
+AGENT_PLUGINS_1_0_ALLOWED_KEYS = frozenset(
+    {
+        "$schema",
+        "name",
+        "version",
+        "description",
+        "author",
+        "homepage",
+        "repository",
+        "license",
+        "keywords",
+        "extensions",
+    }
+)
+AGENT_PLUGINS_1_0_AUTHOR_KEYS = frozenset({"name", "email", "url"})
+CLAUDE_PLUGIN_ALLOWED_KEYS = frozenset(
+    {
+        "$schema",
+        "name",
+        "displayName",
+        "version",
+        "description",
+        "author",
+        "homepage",
+        "repository",
+        "license",
+        "keywords",
+        "metadata",
+        "defaultEnabled",
+        "dependencies",
+    }
+)
+CLAUDE_RESERVED_NAMES = frozenset(
+    {
+        "claude-code-marketplace",
+        "claude-code-plugins",
+        "claude-plugins-official",
+        "anthropic-marketplace",
+        "anthropic-plugins",
+        "agent-skills",
+        "anthropic-agent-skills",
+        "life-sciences",
+        "knowledge-work-plugins",
+        "claude-for-legal",
+        "claude-for-financial-services",
+        "financial-services-plugins",
+        "first-party-plugins",
+        "claude-tag-plugins",
+        "claude-community",
+        "claude-plugins-community",
+        "healthcare",
+        "anthropic-plugin-directory",
+        "claude-plugin-directory",
+        "inline",
+        "builtin",
+        "skills-dir",
+        "synced",
+        "claude-plugin-test",
+        "org",
+        "org-provisioned",
+        "unknown",
+    }
+)
+
+KEBAB_NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+AGENT_PLUGIN_NAME_RE = re.compile(r"^[a-z0-9](?:[a-z0-9.-]{0,62}[a-z0-9])?$")
+SECRET_RE = re.compile(
+    r"(?:sk_(?:live|test)_[A-Za-z0-9]{10,}|ghp_[A-Za-z0-9]{20,}|Authorization\s*:\s*Bearer\s+[A-Za-z0-9._-]{16,})",
+    re.IGNORECASE,
+)
+MD_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+FENCED_CODE_RE = re.compile(r"```[\s\S]*?```")
+INLINE_CODE_RE = re.compile(r"`[^`]*`")
+
+
+def load_json(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        raise ValueError("Missing opening YAML frontmatter delimiter '---'")
+    end_idx = None
+    for idx in range(1, len(lines)):
+        if lines[idx].strip() == "---":
+            end_idx = idx
+            break
+    if end_idx is None:
+        raise ValueError("Missing closing YAML frontmatter delimiter '---'")
+
+    fm_lines = lines[1:end_idx]
+    body = "\n".join(lines[end_idx + 1 :])
+    data: dict[str, str] = {}
+    idx = 0
+    while idx < len(fm_lines):
+        raw = fm_lines[idx]
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            idx += 1
+            continue
+        if raw[0].isspace():
+            idx += 1
+            continue
+        if ":" not in raw:
+            raise ValueError(f"Invalid frontmatter line: {raw!r}")
+        key, rest = raw.split(":", 1)
+        key = key.strip()
+        val = rest.strip()
+        if val in (">", ">-", "|", "|-"):
+            block_lines = []
+            idx += 1
+            while idx < len(fm_lines) and (
+                fm_lines[idx].startswith((" ", "\t")) or not fm_lines[idx].strip()
+            ):
+                block_lines.append(fm_lines[idx].strip())
+                idx += 1
+            joiner = " " if val.startswith(">") else "\n"
+            data[key] = joiner.join(line for line in block_lines if line).strip()
+            continue
+        if val == "":
+            nested_lines = []
+            idx += 1
+            while idx < len(fm_lines) and (
+                fm_lines[idx].startswith((" ", "\t")) or not fm_lines[idx].strip()
+            ):
+                nested_lines.append(fm_lines[idx])
+                idx += 1
+            data[key] = "\n".join(nested_lines).strip()
+            continue
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+            val = val[1:-1]
+        elif ": " in val or val.endswith(":"):
+            raise ValueError(
+                f"Unquoted YAML scalar for {key!r} contains ': ' or trailing ':' "
+                "(wrap in double quotes or use a block scalar '>-')"
+            )
+        data[key] = val
+        idx += 1
+    return data, body
+
+
+def assert_relative_contained(root: Path, rel: str, test_case: unittest.TestCase) -> Path:
+    test_case.assertTrue(rel.startswith("./"), f"Path must start with './': {rel}")
+    test_case.assertNotIn("\\", rel, f"Path must use forward slashes: {rel}")
+    test_case.assertNotIn("..", Path(rel).parts, f"Path must not contain '..': {rel}")
+    resolved = (root / rel).resolve()
+    test_case.assertTrue(
+        resolved == root.resolve() or root.resolve() in resolved.parents,
+        f"Path escapes root: {rel}",
+    )
+    return resolved
+
+
+class CustomerPluginsContractTests(unittest.TestCase):
+    def test_expected_plugins_exist(self):
+        actual = sorted(
+            p.name for p in PLUGINS_DIR.iterdir() if p.is_dir() and not p.name.startswith(".")
+        )
+        self.assertEqual(actual, sorted(EXPECTED_PLUGINS))
+
+    def test_all_four_marketplaces_have_parity(self):
+        claude = load_json(ROOT / ".claude-plugin/marketplace.json")
+        agents = load_json(ROOT / ".agents/plugins/marketplace.json")
+        cursor = load_json(ROOT / ".cursor-plugin/marketplace.json")
+        grok = load_json(ROOT / ".grok-plugin/marketplace.json")
+
+        for label, doc in (
+            ("claude", claude),
+            ("agents", agents),
+            ("cursor", cursor),
+            ("grok", grok),
+        ):
+            name = doc.get("name", "")
+            self.assertEqual(name, "matrixmd-plugins", f"{label}: unexpected marketplace name")
+            self.assertNotIn(name, CLAUDE_RESERVED_NAMES)
+            self.assertFalse(name.startswith("claudeai-"))
+            self.assertRegex(name, KEBAB_NAME_RE)
+            self.assertIsInstance(doc.get("plugins"), list)
+
+        self.assertTrue(claude.get("description", "").strip())
+        self.assertTrue(claude.get("owner", {}).get("name", "").strip())
+        self.assertTrue(agents.get("interface", {}).get("displayName", "").strip())
+        self.assertTrue(cursor.get("owner", {}).get("name", "").strip())
+        self.assertTrue(grok.get("owner", {}).get("name", "").strip())
+
+        for label, doc in (
+            ("claude", claude),
+            ("agents", agents),
+            ("cursor", cursor),
+            ("grok", grok),
+        ):
+            names = [entry["name"] for entry in doc["plugins"]]
+            self.assertEqual(sorted(names), sorted(EXPECTED_PLUGINS), f"{label} plugin roster mismatch")
+            self.assertEqual(len(names), len(set(names)), f"{label} has duplicate plugin names")
+
+            for entry in doc["plugins"]:
+                plugin_name = entry["name"]
+                plugin_dir = PLUGINS_DIR / plugin_name
+                root_manifest = load_json(plugin_dir / "plugin.json")
+                source = entry["source"]
+                if label == "agents":
+                    self.assertIsInstance(source, dict)
+                    self.assertEqual(source.get("source"), "local")
+                    rel = source["path"]
+                    self.assertIn(
+                        entry.get("policy", {}).get("installation"),
+                        ("AVAILABLE", "INSTALLED_BY_DEFAULT", "NOT_AVAILABLE"),
+                    )
+                    self.assertIn(
+                        entry.get("policy", {}).get("authentication"),
+                        ("ON_INSTALL", "ON_USE"),
+                    )
+                    self.assertTrue(entry.get("category", "").strip())
+                else:
+                    self.assertIsInstance(source, str)
+                    rel = source
+                    if label in ("cursor", "grok"):
+                        self.assertEqual(entry.get("version"), root_manifest["version"])
+                    if label == "claude" and "version" in entry:
+                        self.assertEqual(entry["version"], root_manifest["version"])
+                resolved = assert_relative_contained(ROOT, rel, self)
+                self.assertEqual(resolved, plugin_dir.resolve())
+
+    def test_skills_sh_discovery_config(self):
+        cfg = load_json(ROOT / "skills.sh.json")
+        self.assertEqual(cfg.get("$schema"), "https://skills.sh/schemas/skills.sh.schema.json")
+        paths = cfg.get("paths")
+        self.assertIsInstance(paths, list)
+        expected_paths = [f"./plugins/{name}/skills" for name in EXPECTED_PLUGINS]
+        self.assertEqual(sorted(paths), sorted(expected_paths))
+        for rel in paths:
+            resolved = assert_relative_contained(ROOT, rel, self)
+            self.assertTrue(resolved.is_dir(), f"Missing skills dir: {rel}")
+
+    def test_plugin_manifests_closed_schema_and_parity(self):
+        for plugin_name in EXPECTED_PLUGINS:
+            plugin_dir = PLUGINS_DIR / plugin_name
+            self.assertFalse(
+                (plugin_dir / "CLAUDE.md").exists(),
+                "Do not place CLAUDE.md at plugin root (triggers claude plugin validate warning)",
+            )
+            self.assertTrue((plugin_dir / "README.md").is_file())
+
+            root_manifest = load_json(plugin_dir / "plugin.json")
+            self.assertEqual(root_manifest.get("$schema"), AGENT_PLUGINS_1_0_PLUGIN_SCHEMA)
+            self.assertEqual(root_manifest.get("name"), plugin_name)
+            self.assertRegex(plugin_name, AGENT_PLUGIN_NAME_RE)
+            self.assertNotIn("--", plugin_name)
+            self.assertNotIn("..", plugin_name)
+            unknown_root = set(root_manifest.keys()) - AGENT_PLUGINS_1_0_ALLOWED_KEYS
+            self.assertFalse(unknown_root, f"Closed Agent Plugins 1.0.0 violation: {unknown_root}")
+
+            author = root_manifest.get("author", {})
+            self.assertIsInstance(author, dict)
+            self.assertTrue(author.get("name", "").strip())
+            self.assertFalse(set(author.keys()) - AGENT_PLUGINS_1_0_AUTHOR_KEYS)
+
+            openai_iface = (
+                root_manifest.get("extensions", {}).get("com.openai", {}).get("interface", {})
+            )
+            for field in (
+                "displayName",
+                "shortDescription",
+                "longDescription",
+                "developerName",
+                "category",
+            ):
+                self.assertTrue(
+                    isinstance(openai_iface.get(field), str) and openai_iface[field].strip(),
+                    f"Missing extensions.com.openai.interface.{field} in {plugin_name}",
+                )
+
+            claude_manifest = load_json(plugin_dir / ".claude-plugin/plugin.json")
+            unknown_claude = set(claude_manifest.keys()) - CLAUDE_PLUGIN_ALLOWED_KEYS
+            self.assertFalse(
+                unknown_claude,
+                f"Unexpected keys in .claude-plugin/plugin.json (keep default skills/ and .mcp.json auto-discovered): {unknown_claude}",
+            )
+            self.assertEqual(claude_manifest["name"], root_manifest["name"])
+            self.assertEqual(claude_manifest["version"], root_manifest["version"])
+            self.assertEqual(claude_manifest["description"], root_manifest["description"])
+            self.assertEqual(claude_manifest["author"]["name"], root_manifest["author"]["name"])
+
+    def test_dual_mcp_configs_parity_and_prod_urls(self):
+        for plugin_name, expected_servers in EXPECTED_MCP_URLS.items():
+            plugin_dir = PLUGINS_DIR / plugin_name
+            portable = load_json(plugin_dir / "mcp.json")
+            dotted = load_json(plugin_dir / ".mcp.json")
+
+            self.assertEqual(set(portable.keys()), {"$schema", "mcpServers"})
+            self.assertEqual(portable["$schema"], AGENT_PLUGINS_1_0_MCP_SCHEMA)
+            self.assertEqual(set(dotted.keys()), {"mcpServers"})
+
+            self.assertEqual(
+                set(portable["mcpServers"].keys()),
+                set(expected_servers.keys()),
+            )
+            self.assertEqual(
+                set(dotted["mcpServers"].keys()),
+                set(expected_servers.keys()),
+            )
+
+            for server_name, expected_url in expected_servers.items():
+                p_srv = portable["mcpServers"][server_name]
+                d_srv = dotted["mcpServers"][server_name]
+
+                self.assertEqual(p_srv.get("type"), "streamable-http")
+                self.assertEqual(d_srv.get("type"), "http")
+                self.assertEqual(p_srv.get("url"), expected_url)
+                self.assertEqual(d_srv.get("url"), expected_url)
+                self.assertNotIn("headers", p_srv)
+                self.assertNotIn("headers", d_srv)
+
+                parsed = urlparse(expected_url)
+                self.assertEqual(parsed.scheme, "https")
+                self.assertNotIn("sandbox", parsed.hostname or "")
+                self.assertNotIn("localhost", parsed.hostname or "")
+                self.assertIsNone(parsed.username)
+                self.assertEqual(parsed.fragment, "")
+
+                auth = p_srv.get("extensions", {}).get("com.openai", {}).get("auth", {})
+                self.assertEqual(auth.get("type"), "oauth")
+                self.assertEqual(auth.get("client"), {"mode": "dcr"})
+                self.assertEqual(auth.get("resource"), expected_url)
+                self.assertEqual(auth.get("baseScopes"), ["mcp.tenant"])
+                for key in ("authorizationUrl", "tokenUrl", "registrationUrl"):
+                    ep = urlparse(auth.get(key, ""))
+                    self.assertEqual(ep.scheme, "https")
+                    self.assertEqual(ep.hostname, "auth.matrixmdsoftware.com")
+
+    def test_skills_frontmatter_limits_links_and_hygiene(self):
+        for plugin_name, expected_skills in EXPECTED_SKILLS.items():
+            plugin_dir = PLUGINS_DIR / plugin_name
+            skills_root = plugin_dir / "skills"
+            self.assertTrue(skills_root.is_dir(), f"Missing {skills_root}")
+            actual_skills = sorted(
+                p.name for p in skills_root.iterdir() if p.is_dir() and not p.name.startswith(".")
+            )
+            self.assertEqual(
+                actual_skills,
+                sorted(expected_skills),
+                f"Skill directories mismatch in {plugin_name}",
+            )
+
+            for skill_name in actual_skills:
+                skill_dir = skills_root / skill_name
+                skill_md = skill_dir / "SKILL.md"
+                self.assertTrue(skill_md.is_file(), f"Missing {skill_md}")
+                raw_bytes = skill_md.read_bytes()
+                self.assertLessEqual(
+                    len(raw_bytes),
+                    24_000,
+                    f"{skill_md} exceeds Antigravity 24,000-byte limit ({len(raw_bytes)} bytes)",
+                )
+                text = raw_bytes.decode("utf-8")
+                lines = text.splitlines()
+                self.assertLessEqual(
+                    len(lines),
+                    500,
+                    f"{skill_md} exceeds 500-line limit ({len(lines)} lines)",
+                )
+                fm, body = parse_frontmatter(text)
+                self.assertEqual(fm.get("name"), skill_name)
+                self.assertRegex(skill_name, KEBAB_NAME_RE)
+                self.assertLessEqual(len(skill_name), 64)
+                desc = fm.get("description", "")
+                self.assertTrue(1 <= len(desc) <= 1024, f"{skill_md} description length invalid: {len(desc)}")
+                self.assertNotIn("version", fm, f"{skill_md} must NOT declare 'version' in frontmatter")
+                self.assertTrue(body.strip(), f"{skill_md} has empty body")
+
+                for md_file in skill_dir.rglob("*.md"):
+                    content = md_file.read_text(encoding="utf-8")
+                    self.assertIsNone(SECRET_RE.search(content), f"Potential secret found in {md_file}")
+                    scrubbed = INLINE_CODE_RE.sub("", FENCED_CODE_RE.sub("", content))
+                    for match in MD_LINK_RE.finditer(scrubbed):
+                        target = match.group(1)
+                        if target.startswith(("http://", "https://", "mailto:", "#")):
+                            continue
+                        rel_target = target.split("#", 1)[0].split("?", 1)[0]
+                        if not rel_target:
+                            continue
+                        resolved = (md_file.parent / rel_target).resolve()
+                        self.assertTrue(
+                            plugin_dir.resolve() in resolved.parents or resolved == plugin_dir.resolve(),
+                            f"Link {target!r} in {md_file} escapes plugin root",
+                        )
+                        self.assertTrue(
+                            resolved.exists(),
+                            f"Broken relative link {target!r} in {md_file}",
+                        )
+
+    def test_all_97_tenant_mcp_tools_documented_in_matrixmd_skills(self):
+        skills_root = PLUGINS_DIR / "matrixmd" / "skills"
+        self.assertTrue(skills_root.is_dir(), "Missing plugins/matrixmd/skills")
+        corpus = "\n".join(
+            md.read_text(encoding="utf-8") for md in sorted(skills_root.rglob("*.md"))
+        )
+        missing = sorted(
+            tool
+            for tool in EXPECTED_TENANT_MCP_TOOLS
+            if not re.search(rf"(?<![A-Za-z0-9_]){re.escape(tool)}(?![A-Za-z0-9_])", corpus)
+        )
+        self.assertEqual(
+            missing,
+            [],
+            f"Missing /mcp tenant tools in plugins/matrixmd/skills: {missing}",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

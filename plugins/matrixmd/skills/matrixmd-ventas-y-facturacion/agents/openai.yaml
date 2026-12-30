@@ -1,0 +1,4 @@
+interface:
+  display_name: "Ventas, facturación y recaudos de MatrixMD"
+  short_description: "Órdenes de venta, DIAN/FEEL, recaudos SISPRO y convenios"
+  default_prompt: "Usa $matrixmd-ventas-y-facturacion para consultar o gestionar ventas, facturación electrónica DIAN, recaudos en caja o tarifarios de convenios en MatrixMD."

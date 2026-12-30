@@ -1,0 +1,4 @@
+interface:
+  display_name: "Pacientes de MatrixMD"
+  short_description: "Gestiona pacientes, demografía, EPS y tratamientos"
+  default_prompt: "Usa $matrixmd-pacientes para buscar o registrar un paciente en MatrixMD, validar sus catálogos de Colombia y revisar sus paquetes de tratamientos."

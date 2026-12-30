@@ -1,0 +1,4 @@
+interface:
+  display_name: "RIPS y cobros a entidades de MatrixMD"
+  short_description: "Bandeja RIPS 2275, envíos CUV, cuentas EPS y glosas"
+  default_prompt: "Usa $matrixmd-rips-y-cobros-entidades para validar atenciones RIPS/IHCE, revisar pendientes, gestionar envíos al Ministerio o tramitar cuentas de cobro y glosas en MatrixMD."

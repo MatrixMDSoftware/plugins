@@ -1,0 +1,4 @@
+interface:
+  display_name: "Inventario, productos y compras de MatrixMD"
+  short_description: "Productos, existencias, BOM de tratamientos, proveedores y compras"
+  default_prompt: "Usa $matrixmd-inventario-y-compras para consultar o actualizar productos, existencias, composición de tratamientos, proveedores u órdenes de compra en MatrixMD."

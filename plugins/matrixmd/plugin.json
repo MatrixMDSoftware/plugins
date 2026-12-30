@@ -1,0 +1,47 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "matrixmd",
+  "version": "1.0.0",
+  "description": "Conecta tu asistente con MatrixMD MCP (/mcp) e incluye 8 skills operativos para pacientes, agenda, historia clínica, consentimientos, ventas/DIAN, RIPS/entidades, inventario y comunicaciones.",
+  "author": {
+    "name": "MATRIXMD S.A.S.",
+    "email": "matrixmd@pahventure.com",
+    "url": "https://matrixmdsoftware.com"
+  },
+  "homepage": "https://matrixmdsoftware.com/asistentes/",
+  "repository": "https://github.com/MatrixMDSoftware/plugins",
+  "license": "MIT",
+  "keywords": [
+    "matrixmd",
+    "healthcare",
+    "ehr",
+    "rips",
+    "dian",
+    "colombia",
+    "clinic-operations",
+    "mcp"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "MatrixMD",
+        "shortDescription": "Operación clínica, agenda, facturación DIAN y RIPS",
+        "longDescription": "Conecta tu asistente con tu clínica en MatrixMD mediante OAuth 2.0 y Streamable HTTP (/mcp). Incluye 8 skills especializados para pacientes, agendamiento, historia clínica, consentimientos informados, ventas y facturación DIAN, RIPS y cobros a entidades, inventario y compras, y comunicaciones y reportes, respetando siempre los permisos del perfil del usuario.",
+        "developerName": "MATRIXMD S.A.S.",
+        "category": "Healthcare",
+        "capabilities": [
+          "Read",
+          "Write"
+        ],
+        "websiteURL": "https://matrixmdsoftware.com/asistentes/",
+        "privacyPolicyURL": "https://matrixmdsoftware.com/privacy/",
+        "termsOfServiceURL": "https://matrixmdsoftware.com/terms/",
+        "defaultPrompt": [
+          "Lista mis clínicas autorizadas en MatrixMD y revisa las citas programadas para hoy.",
+          "Consulta la bandeja RIPS pendiente de mi clínica y muéstrame qué atenciones tienen errores o faltantes.",
+          "Revisa los productos con bajo inventario y prepara un resumen de existencias para reposición."
+        ]
+      }
+    }
+  }
+}
