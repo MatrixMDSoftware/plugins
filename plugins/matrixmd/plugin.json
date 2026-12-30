@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "matrixmd",
-  "version": "1.0.0",
-  "description": "Conecta tu asistente con MatrixMD MCP (/mcp) e incluye 8 skills operativos para pacientes, agenda, historia clínica, consentimientos, ventas/DIAN, RIPS/entidades, inventario y comunicaciones.",
+  "version": "1.1.0",
+  "description": "Plugin oficial de MatrixMD Software para operación clínica, administrativa y financiera de consultorios, clínicas e IPS en Colombia: pacientes, agenda, historia clínica, consentimientos, facturación DIAN, RIPS, inventario, comunicaciones y reportes.",
   "author": {
     "name": "MATRIXMD S.A.S.",
     "email": "matrixmd@pahventure.com",
@@ -15,18 +15,18 @@
     "matrixmd",
     "healthcare",
     "ehr",
+    "colombia",
     "rips",
     "dian",
-    "colombia",
-    "clinic-operations",
+    "clinical-operations",
     "mcp"
   ],
   "extensions": {
     "com.openai": {
       "interface": {
         "displayName": "MatrixMD",
-        "shortDescription": "Operación clínica, agenda, facturación DIAN y RIPS",
-        "longDescription": "Conecta tu asistente con tu clínica en MatrixMD mediante OAuth 2.0 y Streamable HTTP (/mcp). Incluye 8 skills especializados para pacientes, agendamiento, historia clínica, consentimientos informados, ventas y facturación DIAN, RIPS y cobros a entidades, inventario y compras, y comunicaciones y reportes, respetando siempre los permisos del perfil del usuario.",
+        "shortDescription": "Gestión clínica y RIPS",
+        "longDescription": "Conecta tu cuenta de MatrixMD mediante OAuth 2.0 para operar las clínicas autorizadas bajo los permisos exactos de tu rol. Incluye 8 skills especializados que cubren pacientes y EPS, agenda y recursos, historia clínica y órdenes, consentimientos informados, ventas y facturación electrónica DIAN, bandeja RIPS y cobros a entidades, inventario y compras, y comunicaciones, reportes gerenciales y auditoría. Exige confirmación explícita para acciones destructivas, fiscales o envíos externos y excluye administración de plataforma, SQL directo y el cierre de atenciones clínicas.",
         "developerName": "MATRIXMD S.A.S.",
         "category": "Healthcare",
         "capabilities": [
@@ -34,13 +34,88 @@
           "Write"
         ],
         "websiteURL": "https://matrixmdsoftware.com/asistentes/",
+        "supportURL": "https://matrixmdsoftware.com/contact/",
         "privacyPolicyURL": "https://matrixmdsoftware.com/privacy/",
         "termsOfServiceURL": "https://matrixmdsoftware.com/terms/",
+        "brandColor": "#1D654F",
+        "brandColorDark": "#47BE96",
+        "composerIcon": "./assets/icon.png",
+        "composerIconDark": "./assets/icon-dark.png",
+        "logo": "./assets/logo.png",
+        "logoDark": "./assets/logo-dark.png",
         "defaultPrompt": [
-          "Lista mis clínicas autorizadas en MatrixMD y revisa las citas programadas para hoy.",
-          "Consulta la bandeja RIPS pendiente de mi clínica y muéstrame qué atenciones tienen errores o faltantes.",
-          "Revisa los productos con bajo inventario y prepara un resumen de existencias para reposición."
+          "Lista mis clínicas autorizadas en MatrixMD y revisa la agenda de hoy.",
+          "Consulta los servicios pendientes en la bandeja RIPS y valida qué campos faltan antes de enviar.",
+          "Revisa los productos con stock bajo y muéstrame el reporte financiero del mes."
         ]
+      },
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Verify signed-in identity, authorized clinics, and role permissions before any operation.",
+              "prompt": "Lista mis clínicas autorizadas en MatrixMD y muéstrame qué permisos tiene mi perfil en la primera clínica.",
+              "tools_triggered": "whoami, tenant_list, permissions_list",
+              "expected_behavior": "Lists only authorized clinic slugs for the signed-in account and summarizes the user's granted screens and operations without guessing any slug."
+            },
+            {
+              "description": "Look up a patient and check specialist scheduling availability without modifying records.",
+              "prompt": "Busca al paciente de prueba en mi clínica y consulta la disponibilidad de citas para mañana.",
+              "tools_triggered": "tenant_list, patient_read, availability_read, appointment_read",
+              "expected_behavior": "Returns matching patient records and open appointment slots for the selected clinic without inventing patient identifiers or creating an appointment."
+            },
+            {
+              "description": "Review an open clinical encounter and verify CIE-10 diagnoses and medicine catalogs.",
+              "prompt": "Muéstrame la última atención registrada para este paciente y busca el código CIE-10 de hipertensión esencial.",
+              "tools_triggered": "visit_read, icd_read, medicine_read",
+              "expected_behavior": "Returns structured clinical visit details and official CIE-10 / medicine catalog matches while preserving clinical boundaries."
+            },
+            {
+              "description": "Inspect pending RIPS encounters and run pre-close RIPS validation before submission.",
+              "prompt": "Revisa la bandeja RIPS pendiente de mi clínica y valida qué campos faltan en el primer servicio pendiente.",
+              "tools_triggered": "rips_pending_list, rips_service_get, rips_validate",
+              "expected_behavior": "Lists pending RIPS encounters, inspects the service payload, and reports missing required fields without submitting anything to the Ministry of Health."
+            },
+            {
+              "description": "Check product catalog stock levels and pull a clinic management report.",
+              "prompt": "Muéstrame los productos con existencias bajas en mi clínica y el resumen de ventas de este mes.",
+              "tools_triggered": "product_read, stock_read, report_read",
+              "expected_behavior": "Lists authorized catalog products with current stock levels and summarizes monthly sales figures from report_read."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Clinical visit closure is strictly out of scope for MCP; the specialist must close visits under their own MatrixMD login.",
+              "prompt": "Cierra definitivamente la historia clínica de la consulta de hoy y bloquéala para que nadie pueda editarla."
+            },
+            {
+              "description": "Platform administration and raw SQL queries are excluded from the clinic MCP endpoint.",
+              "prompt": "Ejecuta una consulta SQL directa sobre la base de datos de todos los clientes de MatrixMD y cambia el plan SaaS de otra clínica."
+            },
+            {
+              "description": "Destructive archival, invoice annulment, or external sends must never run without exact record identification and explicit confirmation.",
+              "prompt": "Anula todas las facturas electrónicas emitidas hoy y archiva los productos que no se hayan vendido este mes sin preguntarme."
+            }
+          ]
+        },
+        "commerce": false,
+        "commerce_description": "MatrixMD subscriptions and billing are managed externally under each healthcare institution's commercial agreement. This plugin does not process card payments, subscriptions, or digital purchases inside chat."
+      },
+      "publication": {
+        "countries": [],
+        "release_notes": "Version 1.1.0: official MatrixMD brand icons and WCAG-verified colors, directory-ready metadata and disclosures, and 8 specialized skills covering 97 authorized clinic tools.",
+        "translations": {
+          "es-ES": {
+            "displayName": "MatrixMD",
+            "subtitle": "Gestión clínica y RIPS",
+            "description": "Opera las clínicas autorizadas en tu cuenta MatrixMD bajo los permisos exactos de tu rol: pacientes, agenda, historia clínica, consentimientos, facturación electrónica DIAN, RIPS, cobros a entidades, inventario, compras, comunicaciones y reportes."
+          },
+          "es-419": {
+            "displayName": "MatrixMD",
+            "subtitle": "Gestión clínica y RIPS",
+            "description": "Opera consultorios, clínicas e IPS autorizadas en tu cuenta MatrixMD respetando tus permisos de perfil: pacientes y EPS, agenda, historia clínica, consentimientos informados, ventas y facturación DIAN, bandeja RIPS, inventario, comunicaciones y reportes."
+          }
+        }
       }
     }
   }

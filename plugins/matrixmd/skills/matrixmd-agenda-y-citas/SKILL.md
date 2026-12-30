@@ -9,7 +9,7 @@ Opera la agenda interna de la clínica (`Calendario de Citas`), los catálogos d
 
 ## 1. Conexión MCP y arranque
 
-- **Servidor MCP incluido:** `matrixmd` (Streamable HTTP `https://mcp.matrixmdsoftware.com/mcp`, OAuth 2.0 PKCE + DCR, alcance `mcp.tenant`). En instalaciones independientes (`npx skills`), configura este servidor MCP antes de invocar herramientas.
+- **Conector MCP incluido:** `matrixmd` (conector autenticado de clínica incluido en el complemento, con sesión OAuth de usuario y alcance `mcp.tenant`).
 - **Arranque estándar:**
   1. `whoami` para verificar usuario/alcance si es necesario.
   2. `tenant_list` para obtener el `tenantslug` autorizado (primer argumento en toda herramienta clínica).
@@ -45,7 +45,7 @@ Opera la agenda interna de la clínica (`Calendario de Citas`), los catálogos d
 3. **Sedes (`office_read`), Consultorios (`consulting_room_read`/`write`) y Equipos (`equipment_read`/`write`):** consulta y mantiene el catálogo de consultorios y equipos (en `equipment_write`, `appointmentTypeIds` se une por coma `,`). Nota: `office_read` depende de pantalla RIPS (`S29:O1`, y `S29:O20` para ver todas las sedes en lugar de solo la sede de sesión).
 
 ### D. Alertas del día y entregas de turno (`alert_read`, `alert_write`)
-- `alert_read()` devuelve **solo las alertas de hoy del usuario autenticado** (usa `unread: true` para pendientes). `alert_read(alertId)` lee una alerta; `alert_read(catalog='users')` lista usuarios activos (sin contraseña) para asignar alertas.
+- `alert_read()` devuelve **solo las alertas de hoy del usuario autenticado** (usa `unread: true` para pendientes). `alert_read(alertId)` lee una alerta; `alert_read(catalog='users')` lista usuarios activos (sin credenciales) para asignar alertas.
 - `alert_write` sin `alertId` crea alerta (`alertDescription`, `alertDateTime` en formato `yyyy-MM-dd HH:mm:ss` y `userId` explícito del destinatario). Para **marcar como leída/confirmada**, envía **únicamente** `{ tenantslug, alertId, alertStatus: true|false }` (sin descripción, fecha ni `userId`) para disparar el modo `acknowledge`.
 
 Consulta tablas completas en [Herramientas y permisos](references/herramientas-y-permisos.md) y [Estados y reglas de agenda](references/estados-y-reglas-agenda.md).

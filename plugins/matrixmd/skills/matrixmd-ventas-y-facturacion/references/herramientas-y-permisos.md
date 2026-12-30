@@ -4,10 +4,10 @@ Todas las herramientas de clínica requieren `tenantslug` como primer argumento 
 
 ## Inventario exacto de herramientas MCP (18 herramientas)
 
-| Herramienta | R/W | Parámetros clave y límites | Permiso Capa 1 (`mcp-api`) y Capa 2 (`legacy-api`) | Respaldo no bloqueante |
+| Herramienta | R/W | Parámetros clave y límites | Permiso Capa 1 (MCP) y Capa 2 (backend clínico) | Respaldo no bloqueante |
 | :--- | :---: | :--- | :--- | :--- |
-| `whoami` | R | Sin argumentos. Devuelve `subject`, `clientId`, `tenants`, `scopes`, `surface`. | Solo OAuth (`mcp.tenant`). | Siempre disponible. |
-| `tenant_list` | R | Sin argumentos. Lista `tenantslug[]` del token. | Solo OAuth (`mcp.tenant`). | Siempre disponible. |
+| `whoami` | R | Sin argumentos. Devuelve `subject`, `clientId`, `tenants`, `scopes`, `surface`. | Sesión autenticada (`mcp.tenant`). | Siempre disponible. |
+| `tenant_list` | R | Sin argumentos. Lista `tenantslug[]` del token. | Sesión autenticada (`mcp.tenant`). | Siempre disponible. |
 | `permissions_list` | R | `tenantslug`. Devuelve `resolved`, `role`, `tools[]`. | Membresía en `tenantslug`. | Úsala al iniciar o tras el primer `permission_denied`. |
 | `office_read` | R | `tenantslug`. Lista sedes permitidas. | `S29 Reportes RIPS : O1 Ver`. Capa 2: `S29 O20` lista todas las sedes no principales + `(Todas)`; sin `O20`, solo sede de sesión. | Si falta `S29:O1`, pide `officeId` al usuario o léelo desde órdenes existentes con `sale_order_read`. |
 | `sale_order_read` | R | `saleOrderId` (get con ítems, pagos y FEEL); `catalog` (`negotiationTypes`, `dueTypes`, `itemTypes`, `paymentMethods`, `rejectReasons`, `statuses`, `feelStatuses`); `barcode`; `query` (search); o list (`officeId`, `patientId`, `statusId` 1/2/4/5/6/7, `feelStatusId`, `from`, `to`, `limit` def 20/max 100, `offset`). | `S30 Consulta de Ventas : O1 Ver` **o** `S31 Nueva Venta : O1 Ver`. | Si falta lectura de ventas, escala a facturación o caja. |

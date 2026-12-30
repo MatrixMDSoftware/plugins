@@ -9,8 +9,8 @@ Guía operativa para gestionar catálogo de productos, existencias (`ManageStock
 
 ## Conexión MCP y arranque
 
-- **Servidor MCP incluido**: `matrixmd` (Streamable HTTP en `https://mcp.matrixmdsoftware.com/mcp`, OAuth 2.0 Authorization Code + PKCE `S256` + DCR, alcance `mcp.tenant` y `offline_access`).
-- **Servidor sin estado**: toda herramienta de clínica exige `tenantslug` como primer argumento (obtenido de `tenant_list`). Cuota por tenant: 200 req/min y 2.000 req/día (`America/Bogota`).
+- **Conector MCP incluido**: este plugin incluye el conector autenticado `matrixmd` preconfigurado para clínicas MatrixMD (sesión iniciada con la cuenta del usuario y alcance `mcp.tenant`).
+- **Servidor sin estado**: toda herramienta de clínica exige `tenantslug` como primer argumento (obtenido de `tenant_list`). Cuota por tenant: 200 solicitudes/min y 2.000 solicitudes/día (`America/Bogota`).
 - **Secuencia de arranque**:
   1. Llama `tenant_list` (y `whoami` si necesitas confirmar cuenta o alcances). Confirma la clínica si el usuario tiene más de una.
   2. Llama `permissions_list(tenantslug)` al iniciar flujos de inventario/compras o ante el primer `permission_denied`: recuerda que el rol `4 Asistente` suele tener acceso a productos y existencias pero **no** a proveedores, órdenes de compra ni reportes de stock.
@@ -72,7 +72,7 @@ Para tablas detalladas de parámetros, permisos y reglas consulta:
 
 ## Manejo no bloqueante de permisos (RBAC en 2 capas)
 
-`mcp-api` valida permisos por pantalla, operación y marcador `[mmd:*.delete]`; `legacy-api` valida el `UserId` mapeado al token para operaciones de compra y BOM. **Nunca reintentes una herramienta denegada.**
+El servidor MCP valida permisos por pantalla, operación y marcador `[mmd:*.delete]`; el backend clínico valida el `UserId` mapeado a la sesión para operaciones de compra y BOM. **Nunca reintentes una herramienta denegada.**
 
 Rutas de degradación limpia:
 - **Falta `report_read(report="stock")` (S62) o `stock_inout` (S61)** *(común en rol `4 Asistente`)*: sustituye el reporte de existencias por `stock_read` o `product_read` (ambos devuelven `ManageStock`, `StockUnits` y `StockUnitsAlert`) para identificar productos con stock bajo!
